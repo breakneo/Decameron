@@ -30,7 +30,7 @@ export interface RedditLike {
     entry?: string;
     postData?: Record<string, string | number | boolean>;
     textFallback?: { text: string };
-  }): Promise<{ id: string; url?: string }>;
+  }): Promise<{ id: string; url?: string; permalink?: string }>;
   submitComment(opts: {
     id: string;
     text: string;
@@ -342,18 +342,29 @@ export function createDecameronApp(deps: ServerDependencies): Hono {
       },
     });
 
+    const canonicalUrl =
+      post.url && post.url.startsWith('http')
+        ? post.url
+        : post.permalink
+          ? `https://www.reddit.com${post.permalink}`
+          : `https://www.reddit.com/r/${subredditName}/comments/${post.id.replace(/^t3_/, '')}/`;
+
     await deps.redis.set(
       REDIS_KEYS.dayPost(dayId),
       JSON.stringify({
         postId: post.id,
-        url: post.url,
+        url: canonicalUrl,
         caseId: caseDef.id,
         nightNumber: assignment.nightNumber,
         createdAt: nowFn().toISOString(),
       })
     );
 
-    return { created: true, dayId, assignment, postId: post.id, url: post.url };
+    console.log(
+      `[Decameron] Published daily post dayId=${dayId} subreddit=r/${subredditName} postId=${post.id} url=${canonicalUrl} title="${postTitle}"`
+    );
+
+    return { created: true, dayId, assignment, postId: post.id, url: canonicalUrl };
   }
 
   // 6) Daily Scheduler endpoint (mounted on both official /internal/* and /api/internal/* paths)
@@ -400,10 +411,33 @@ export function createDecameronApp(deps: ServerDependencies): Hono {
     return c.json(uiResp);
   });
 
-  // 8) App Install trigger
+  // 8) App Install & Upgrade triggers (idempotent daily post guarantee)
   app.post('/internal/on-app-install', async (c) => {
-    const res = await publishDailyPost({ force: false });
-    return c.json({ ok: true, ...res });
+    try {
+      const res = await publishDailyPost({ force: false });
+      console.log(
+        `[Decameron] onAppInstall complete created=${res.created} postId=${res.postId} url=${res.url ?? ''}`
+      );
+      return c.json({ ok: true, ...res });
+    } catch (err) {
+      console.error('[Decameron] onAppInstall failed:', err);
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: msg }, 500);
+    }
+  });
+
+  app.post('/internal/on-app-upgrade', async (c) => {
+    try {
+      const res = await publishDailyPost({ force: false });
+      console.log(
+        `[Decameron] onAppUpgrade complete created=${res.created} postId=${res.postId} url=${res.url ?? ''}`
+      );
+      return c.json({ ok: true, ...res });
+    } catch (err) {
+      console.error('[Decameron] onAppUpgrade failed:', err);
+      const msg = err instanceof Error ? err.message : String(err);
+      return c.json({ ok: false, error: msg }, 500);
+    }
   });
 
   // Healthcheck

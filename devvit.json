@@ -9,7 +9,7 @@
         "height": "tall"
       },
       "game": {
-        "entry": "index.html?view=expanded",
+        "entry": "index.html",
         "height": "tall"
       }
     }
@@ -49,7 +49,8 @@
     ]
   },
   "triggers": {
-    "onAppInstall": "/internal/on-app-install"
+    "onAppInstall": "/internal/on-app-install",
+    "onAppUpgrade": "/internal/on-app-upgrade"
   },
   "dev": {
     "subreddit": "DecameronDaily"

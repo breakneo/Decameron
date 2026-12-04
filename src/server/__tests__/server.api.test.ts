@@ -244,5 +244,12 @@ describe('Decameron Hono Server API Suite', () => {
     const menuRes = await app.request('/internal/menu/daily-post', { method: 'POST' });
     expect(menuRes.status).toBe(200);
     expect(createdPosts).toHaveLength(2);
+
+    // onAppInstall & onAppUpgrade are idempotent when today's post already exists
+    const installRes = await app.request('/internal/on-app-install', { method: 'POST' });
+    expect(installRes.status).toBe(200);
+    const upgradeRes = await app.request('/internal/on-app-upgrade', { method: 'POST' });
+    expect(upgradeRes.status).toBe(200);
+    expect(createdPosts).toHaveLength(2);
   });
 });
