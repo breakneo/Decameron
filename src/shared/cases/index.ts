@@ -1,17 +1,28 @@
 import type { CaseCatalogEntry, CaseDefinition } from '../types';
 import { IDES_OF_MARCH_CASE } from './idesOfMarch';
+import { CHRISTOPHER_MARLOWE_CASE } from './christopherMarlowe';
+import { MARTIN_GUERRE_CASE } from './martinGuerre';
+import { PAZZI_CONSPIRACY_CASE } from './pazziConspiracy';
 
-export { IDES_OF_MARCH_CASE };
+export {
+  IDES_OF_MARCH_CASE,
+  CHRISTOPHER_MARLOWE_CASE,
+  MARTIN_GUERRE_CASE,
+  PAZZI_CONSPIRACY_CASE,
+};
 
 export const PLAYABLE_CASES: Record<string, CaseDefinition> = {
   [IDES_OF_MARCH_CASE.id]: IDES_OF_MARCH_CASE,
+  [CHRISTOPHER_MARLOWE_CASE.id]: CHRISTOPHER_MARLOWE_CASE,
+  [MARTIN_GUERRE_CASE.id]: MARTIN_GUERRE_CASE,
+  [PAZZI_CONSPIRACY_CASE.id]: PAZZI_CONSPIRACY_CASE,
 };
 
 export const PLAYABLE_CASE_LIST: CaseDefinition[] = Object.values(PLAYABLE_CASES);
 
 /**
  * Season 1: Nights I-X full catalog (Four Books of the Decameron, unnumbered dynamic shelf).
- * Night 1 is live and playable in Phase 1; Nights II-X appear as upcoming sealed dossiers.
+ * Nights I-IV (all four Tier 1 dossiers) are live and playable; Nights V-X appear as upcoming sealed dossiers.
  */
 export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
   {
@@ -35,7 +46,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1593,
     category: 'lore',
     difficultyTier: 1,
-    playable: false,
+    playable: true,
     nightNumber: 2,
     weatherTheme: 'autumn-rain',
     bgmTheme: 'chronicle-hall',
@@ -48,7 +59,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1560,
     category: 'magistrate',
     difficultyTier: 1,
-    playable: false,
+    playable: true,
     nightNumber: 3,
     weatherTheme: 'dawn-mist',
     bgmTheme: 'magistrate-court',
@@ -61,7 +72,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1478,
     category: 'state',
     difficultyTier: 1,
-    playable: false,
+    playable: true,
     nightNumber: 4,
     weatherTheme: 'rain',
     bgmTheme: 'state-tribunal',
