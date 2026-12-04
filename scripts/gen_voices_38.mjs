@@ -271,11 +271,17 @@ export function extractSpokenText(raw, { keepFull = false } = {}) {
     .trim();
 }
 
-export function orderCasesForQueue(cases) {
+export function orderCasesForQueue(cases, catalog = []) {
+  const nightMap = new Map(
+    (catalog || []).map((entry, idx) => [entry.id, entry.nightNumber ?? idx + 1])
+  );
   return [...cases].sort((a, b) => {
     const ta = a.difficultyTier ?? 1;
     const tb = b.difficultyTier ?? 1;
     if (ta !== tb) return ta - tb;
+    const na = nightMap.get(a.id);
+    const nb = nightMap.get(b.id);
+    if (typeof na === 'number' && typeof nb === 'number' && na !== nb) return na - nb;
     const ya = typeof a.eraYear === 'number' ? a.eraYear : 0;
     const yb = typeof b.eraYear === 'number' ? b.eraYear : 0;
     if (ya !== yb) return ya - yb;
@@ -288,7 +294,7 @@ async function loadProjectData() {
   esbuild.buildSync({
     stdin: {
       contents: `
-        export { PLAYABLE_CASE_LIST } from './src/shared/cases/index.ts';
+        export { PLAYABLE_CASE_LIST, SEASON_ONE_CATALOG } from './src/shared/cases/index.ts';
         export { STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP, AVAILABLE_BGM_URLS } from './src/client/audio/staticVoiceMap.ts';
       `,
       resolveDir: ROOT,
@@ -342,7 +348,7 @@ export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap)
       spoken,
       textHash: crypto
         .createHash('sha1')
-        .update(`${model}|${role.voice}|${mood}|${spoken}`)
+        .update(`v2-interactions|${model}|${role.voice}|${mood}|${spoken}`)
         .digest('hex')
         .slice(0, 12),
       tag,
@@ -469,13 +475,32 @@ function saveProgress(progress) {
   fs.writeFileSync(PROGRESS_PATH, JSON.stringify(progress, null, 2));
 }
 
-function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, allJobs) {
-  const nextVoice = { ...existingVoiceMap };
-  const nextCut = { ...existingCutMap };
-  let added = 0;
+const MIN_VALID_MP3_BYTES = 3000;
 
+function isValidExistingAudioRelUrl(relUrl) {
+  if (!relUrl || typeof relUrl !== 'string') return false;
+  const fullPath = path.join(PUBLIC_DIR, relUrl.replace(/^\//, ''));
+  try {
+    return fs.existsSync(fullPath) && fs.statSync(fullPath).size >= MIN_VALID_MP3_BYTES;
+  } catch {
+    return false;
+  }
+}
+
+function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, allJobs) {
+  const nextVoice = {};
+  const nextCut = {};
+
+  for (const [k, v] of Object.entries(existingVoiceMap || {})) {
+    if (isValidExistingAudioRelUrl(v)) nextVoice[k] = v;
+  }
+  for (const [k, v] of Object.entries(existingCutMap || {})) {
+    if (isValidExistingAudioRelUrl(v)) nextCut[k] = v;
+  }
+
+  let added = 0;
   for (const job of allJobs) {
-    if (!fs.existsSync(job.outPath) || fs.statSync(job.outPath).size < 1000) continue;
+    if (!fs.existsSync(job.outPath) || fs.statSync(job.outPath).size < MIN_VALID_MP3_BYTES) continue;
     for (const vk of job.voiceKeys || []) {
       if (nextVoice[vk] !== job.relUrl) {
         nextVoice[vk] = job.relUrl;
@@ -489,7 +514,14 @@ function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, al
       }
     }
   }
-  if (added === 0) return 0;
+
+  const prevVoiceKeys = Object.keys(existingVoiceMap || {}).length;
+  const prevCutKeys = Object.keys(existingCutMap || {}).length;
+  const changed =
+    added > 0 ||
+    Object.keys(nextVoice).length !== prevVoiceKeys ||
+    Object.keys(nextCut).length !== prevCutKeys;
+  if (!changed) return 0;
 
   const content = [
     '/**',
@@ -502,6 +534,10 @@ function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, al
     '',
     `export const STATIC_CUTSCENE_VOICE_MAP: Record<string, string> = ${JSON.stringify(nextCut, null, 2)};`,
     '',
+    '/**',
+    ' * Available Lyria European classical acoustic BGM tracks.',
+    ' * Populated only when static MP3 files exist under public/audio/bgm/.',
+    ' */',
     `export const AVAILABLE_BGM_URLS: Record<string, string> = ${JSON.stringify(existingBgmMap ?? {}, null, 2)};`,
     '',
   ].join('\n');
@@ -511,133 +547,231 @@ function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, al
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let lastCallAt = 0;
 
-async function callGemini38Tts(job) {
-  const waitMs = Math.max(0, 6200 - (Date.now() - lastCallAt));
+function extractRetryDelayMs(bodyText) {
+  const m = String(bodyText || '').match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
+  if (!m) return null;
+  const sec = Number(m[1]);
+  return Number.isFinite(sec) && sec > 0 ? Math.ceil(sec * 1000) + 2000 : null;
+}
+
+function extractAudioFromInteraction(data) {
+  if (data?.output_audio?.data) return data.output_audio;
+  if (Array.isArray(data?.outputs)) {
+    const found = data.outputs.find((o) => (o?.type === 'audio' || o?.mime_type?.startsWith('audio/')) && o?.data);
+    if (found) return found;
+  }
+  if (Array.isArray(data?.steps)) {
+    for (const step of data.steps) {
+      if (!Array.isArray(step?.content)) continue;
+      for (const item of step.content) {
+        if ((item?.type === 'audio' || item?.mime_type?.startsWith('audio/')) && item?.data) {
+          return item;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+let globalSpendCooldownUntil = 0;
+
+async function callGemini38Tts(job, modelState) {
+  const now = Date.now();
+  const modelWait = Math.max(0, modelState.minIntervalMs - (now - modelState.lastCallAt));
+  const spendWait = Math.max(0, globalSpendCooldownUntil - now);
+  const waitMs = Math.max(modelWait, spendWait);
   if (waitMs > 0) await sleep(waitMs);
-  lastCallAt = Date.now();
+  modelState.lastCallAt = Date.now();
 
-  const reqPrompt = [
-    `Voice acting direction: Speak as ${job.direction}, ${MOOD_DIRECTION[job.mood] || MOOD_DIRECTION.card}.`,
-    'Speak ONLY the exact English line below with no extra commentary:',
-    job.spoken,
-  ].join('\n');
+  const style = `${job.direction}, ${MOOD_DIRECTION[job.mood] || MOOD_DIRECTION.card}`;
+  const payload = {
+    model: job.model,
+    input: [
+      {
+        type: 'user_input',
+        content: [
+          {
+            type: 'text',
+            text: job.spoken,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: [{ voice: job.voice }],
+    },
+  };
 
   let resp;
   let bodyText;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60000);
   try {
-    resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${job.model}:generateContent?key=${API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: reqPrompt }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: job.voice } } },
-          },
-        }),
-      }
-    );
+    resp = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': API_KEY,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
     bodyText = await resp.text();
   } catch (netErr) {
-    return { ok: false, status: 0, isDaily: false, err: String(netErr) };
+    return { ok: false, status: 0, isDaily: false, retryDelayMs: null, err: String(netErr) };
+  } finally {
+    clearTimeout(timeout);
   }
 
   if (!resp.ok) {
+    const isSpendLimit =
+      resp.status === 429 && /spend-based rate limit|spending rate/i.test(bodyText);
     const isDaily =
       resp.status === 429 &&
-      /PerDay|per_day|GenerateRequestsPerDay/i.test(bodyText) &&
-      !/PerMinute|per_minute/i.test(bodyText);
-    return { ok: false, status: resp.status, isDaily, err: bodyText.slice(0, 500) };
+      !isSpendLimit &&
+      /PerDay|per_day|per\s+day|GenerateRequestsPerDay|daily/i.test(bodyText) &&
+      !/PerMinute|per_minute|per\s+minute/i.test(bodyText);
+    return {
+      ok: false,
+      status: resp.status,
+      isDaily,
+      isSpendLimit,
+      retryDelayMs: extractRetryDelayMs(bodyText),
+      err: bodyText.slice(0, 500),
+    };
   }
 
-  const data = JSON.parse(bodyText);
-  const cand = data?.candidates?.[0];
-  const part = cand?.content?.parts?.find((p) => p?.inlineData?.data)?.inlineData;
-  if (!part?.data) {
+  let data;
+  try {
+    data = JSON.parse(bodyText);
+  } catch (parseErr) {
     return {
       ok: false,
       status: 200,
       isDaily: false,
-      err: `empty audio (${cand?.finishReason || 'unknown'})`,
+      retryDelayMs: null,
+      err: `JSON parse failed: ${String(parseErr)}`,
     };
   }
-  return { ok: true, raw: Buffer.from(part.data, 'base64') };
+
+  const audioItem = extractAudioFromInteraction(data);
+  if (!audioItem?.data) {
+    return {
+      ok: false,
+      status: 200,
+      isDaily: false,
+      retryDelayMs: null,
+      err: `empty audio (status=${data?.status || 'unknown'})`,
+    };
+  }
+  return { ok: true, raw: Buffer.from(audioItem.data, 'base64'), mimeType: audioItem.mime_type || '' };
 }
 
 let tmpDir = null;
+let tmpSeq = 0;
 function encodeAndValidateMp3(rawBuf, job) {
   if (!tmpDir) tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'decameron-38tts-'));
-  const safeId = job.tag.replace(/[^a-zA-Z0-9_-]/g, '_');
+  tmpSeq += 1;
+  const safeId = `${job.tag.replace(/[^a-zA-Z0-9_-]/g, '_')}_${tmpSeq}`;
   const isWav = rawBuf.length >= 4 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF';
   const rawPath = path.join(tmpDir, `${safeId}.${isWav ? 'wav' : 'pcm'}`);
   const normWav = path.join(tmpDir, `${safeId}_norm.wav`);
   const tmpMp3 = path.join(tmpDir, `${safeId}.mp3`);
 
-  fs.writeFileSync(rawPath, rawBuf);
-  const inputArgs = isWav
-    ? ['-i', rawPath]
-    : ['-f', 's16le', '-ar', '24000', '-ac', '1', '-i', rawPath];
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...inputArgs, '-ar', '24000', '-ac', '1', normWav]);
-  fs.unlinkSync(rawPath);
+  try {
+    fs.writeFileSync(rawPath, rawBuf);
+    const inputArgs = isWav
+      ? ['-i', rawPath]
+      : ['-f', 's16le', '-ar', '24000', '-ac', '1', '-i', rawPath];
+    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...inputArgs, '-ar', '24000', '-ac', '1', normWav]);
+    fs.unlinkSync(rawPath);
 
-  const afChain =
-    'silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,loudnorm=I=-16:TP=-1.5:LRA=9';
-  execFileSync('ffmpeg', [
-    '-y',
-    '-loglevel',
-    'error',
-    '-i',
-    normWav,
-    '-af',
-    afChain,
-    '-ar',
-    '24000',
-    '-ac',
-    '1',
-    '-b:a',
-    '48k',
-    tmpMp3,
-  ]);
-  fs.unlinkSync(normWav);
-
-  const dur = Number(
-    execFileSync('ffprobe', [
-      '-v',
+    const afChain =
+      'silenceremove=start_periods=1:start_silence=0.05:start_threshold=-45dB,loudnorm=I=-16:TP=-1.5:LRA=9';
+    execFileSync('ffmpeg', [
+      '-y',
+      '-loglevel',
       'error',
-      '-show_entries',
-      'format=duration',
-      '-of',
-      'default=noprint_wrappers=1:nokey=1',
+      '-i',
+      normWav,
+      '-af',
+      afChain,
+      '-ar',
+      '24000',
+      '-ac',
+      '1',
+      '-b:a',
+      '48k',
       tmpMp3,
-    ])
-      .toString()
-      .trim()
-  );
-  const size = fs.statSync(tmpMp3).size;
-  const wordCount = job.spoken.split(/\s+/).filter(Boolean).length;
-  const minExpectedDur = Math.max(1.1, wordCount * 0.22);
-  if (!Number.isFinite(dur) || dur < minExpectedDur || size < 3000) {
-    fs.unlinkSync(tmpMp3);
-    throw new Error(
-      `Truncated MP3 for ${job.tag}: dur=${dur}s (<${minExpectedDur.toFixed(1)}s for ${wordCount} words), size=${size}`
-    );
-  }
+    ]);
+    fs.unlinkSync(normWav);
 
-  fs.mkdirSync(path.dirname(job.outPath), { recursive: true });
-  fs.copyFileSync(tmpMp3, job.outPath);
-  fs.unlinkSync(tmpMp3);
-  return { dur, size };
+    const dur = Number(
+      execFileSync('ffprobe', [
+        '-v',
+        'error',
+        '-show_entries',
+        'format=duration',
+        '-of',
+        'default=noprint_wrappers=1:nokey=1',
+        tmpMp3,
+      ])
+        .toString()
+        .trim()
+    );
+    const size = fs.statSync(tmpMp3).size;
+    const wordCount = job.spoken.split(/\s+/).filter(Boolean).length;
+    const minExpectedDur = Math.max(1.2, wordCount * 0.2);
+    const maxExpectedDur = Math.max(45, wordCount * 1.5);
+    if (!Number.isFinite(dur) || dur < minExpectedDur || dur > maxExpectedDur || size < MIN_VALID_MP3_BYTES) {
+      throw new Error(
+        `Invalid MP3 duration/size for ${job.tag}: dur=${dur}s (expected ${minExpectedDur.toFixed(1)}s..${maxExpectedDur.toFixed(1)}s for ${wordCount} words), size=${size}`
+      );
+    }
+
+    fs.mkdirSync(path.dirname(job.outPath), { recursive: true });
+    fs.copyFileSync(tmpMp3, job.outPath);
+    fs.unlinkSync(tmpMp3);
+    return { dur, size };
+  } finally {
+    for (const p of [rawPath, normWav, tmpMp3]) {
+      try {
+        if (fs.existsSync(p)) fs.unlinkSync(p);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  }
+}
+
+function cleanupTmpDir() {
+  if (!tmpDir) return;
+  try {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {
+    // Ignore cleanup errors
+  }
+  tmpDir = null;
 }
 
 async function main() {
-  const { PLAYABLE_CASE_LIST, STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP, AVAILABLE_BGM_URLS } =
-    await loadProjectData();
+  const {
+    PLAYABLE_CASE_LIST,
+    SEASON_ONE_CATALOG,
+    STATIC_VOICE_MAP,
+    STATIC_CUTSCENE_VOICE_MAP,
+    AVAILABLE_BGM_URLS,
+  } = await loadProjectData();
 
-  const orderedCases = orderCasesForQueue(PLAYABLE_CASE_LIST).filter((c) =>
+  const orderedCases = orderCasesForQueue(PLAYABLE_CASE_LIST, SEASON_ONE_CATALOG).filter((c) =>
     ONLY_CASES ? ONLY_CASES.has(c.id) : true
   );
 
@@ -645,23 +779,26 @@ async function main() {
     buildVoiceJobsForCase(c, STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP)
   );
   const progress = loadProgress();
-  const pending = allJobs.filter((job) => {
-    if (FORCE) return true;
+  const isJobCompleted = (job) => {
+    if (FORCE) return false;
     const done = progress.completed[job.relUrl];
-    return !(
+    return Boolean(
       done &&
-      done.textHash === job.textHash &&
-      fs.existsSync(job.outPath) &&
-      fs.statSync(job.outPath).size >= 3000
+        done.textHash === job.textHash &&
+        fs.existsSync(job.outPath) &&
+        fs.statSync(job.outPath).size >= MIN_VALID_MP3_BYTES
     );
-  });
+  };
+  const pending = allJobs.filter((job) => !isJobCompleted(job));
 
   const charTotal = allJobs.filter((j) => j.track === 'character').length;
   const narTotal = allJobs.filter((j) => j.track === 'narrator').length;
+  const pendingChar = pending.filter((j) => j.model === CHARACTER_MODEL);
+  const pendingNar = pending.filter((j) => j.model === NARRATOR_MODEL);
 
-  console.log(`=== Decameron Dual 3.8 TTS Pipeline ===`);
-  console.log(`Character model : ${CHARACTER_MODEL} (${charTotal} clips)`);
-  console.log(`Narrator model  : ${NARRATOR_MODEL} (${narTotal} clips)`);
+  console.log(`=== Decameron Dual 3.8 TTS Pipeline (Interactions API) ===`);
+  console.log(`Character model : ${CHARACTER_MODEL} (${charTotal} total | ${pendingChar.length} pending)`);
+  console.log(`Narrator model  : ${NARRATOR_MODEL} (${narTotal} total | ${pendingNar.length} pending)`);
   console.log(
     `Cases queued    : ${orderedCases.map((c) => `${c.id} [Tier ${c.difficultyTier}]`).join(', ')}`
   );
@@ -685,52 +822,250 @@ async function main() {
     return;
   }
 
-  let processed = 0;
-  let consecutive429 = 0;
+  let shuttingDown = false;
+  let reserved = 0;
+  let totalProcessed = 0;
+  const targetTotal = Math.min(pending.length, MAX_CLIPS_THIS_RUN);
 
-  for (const job of pending) {
-    if (processed >= MAX_CLIPS_THIS_RUN) break;
-    console.log(`[${processed + 1}/${Math.min(pending.length, MAX_CLIPS_THIS_RUN)}] ${job.model} | ${job.voice} | ${job.tag}`);
+  const modelStates = {
+    [CHARACTER_MODEL]: {
+      model: CHARACTER_MODEL,
+      lastCallAt: 0,
+      minIntervalMs: 6500,
+      exhausted: false,
+      exhaustedReason: null,
+      recorded: 0,
+      failed: 0,
+      successStreak: 0,
+    },
+    [NARRATOR_MODEL]: {
+      model: NARRATOR_MODEL,
+      lastCallAt: 0,
+      minIntervalMs: 6500,
+      exhausted: false,
+      exhaustedReason: null,
+      recorded: 0,
+      failed: 0,
+      successStreak: 0,
+    },
+  };
 
-    const res = await callGemini38Tts(job);
-    if (!res.ok) {
-      if (res.status === 429) {
-        consecutive429 += 1;
-        if (res.isDaily || consecutive429 >= 3) {
-          saveProgress(progress);
-          syncStaticVoiceMap(STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP, AVAILABLE_BGM_URLS, allJobs);
-          console.error(`Daily RPD quota reached (${res.err}). Progress saved; exiting with code 2.`);
-          process.exit(2);
-        }
-        await sleep(15000);
-      } else {
-        console.error(`Failed ${job.tag}: ${res.err}`);
-      }
-      continue;
-    }
-
-    consecutive429 = 0;
-    const { dur, size } = encodeAndValidateMp3(res.raw, job);
-    progress.completed[job.relUrl] = {
-      model: job.model,
-      voice: job.voice,
-      textHash: job.textHash,
-      dur: Number(dur.toFixed(2)),
-      size,
-      recordedAt: new Date().toISOString(),
-    };
-    processed += 1;
+  const flushState = () => {
     saveProgress(progress);
-    console.log(`  -> Saved ${job.relUrl} (${dur.toFixed(2)}s, ${(size / 1024).toFixed(1)} KB)`);
+    syncStaticVoiceMap(STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP, AVAILABLE_BGM_URLS, allJobs);
+  };
+
+  const onSignal = (sig) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.warn(`\nReceived ${sig}; saving progress and stopping gracefully...`);
+    flushState();
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  async function runModelWorker(modelName, jobs) {
+    const state = modelStates[modelName];
+    for (const job of jobs) {
+      if (shuttingDown || state.exhausted) break;
+      if (reserved >= MAX_CLIPS_THIS_RUN) break;
+      reserved += 1;
+      const slotNum = reserved;
+
+      let jobSucceeded = false;
+      let consecutive429 = 0;
+      let spendLimitRetries = 0;
+      let generalAttempts = 0;
+      const maxGeneralAttempts = 5;
+      const maxSpendLimitRetries = 8;
+
+      while (!shuttingDown && !state.exhausted) {
+        const totalTries = generalAttempts + spendLimitRetries + 1;
+        const attemptTag = totalTries > 1 ? ` (retry #${totalTries})` : '';
+        console.log(
+          `[${slotNum}/${targetTotal}] ${job.model} | ${job.caseId} | ${job.voice} | ${job.tag}${attemptTag}`
+        );
+
+        const res = await callGemini38Tts(job, state);
+        if (!res.ok) {
+          if (res.status === 429) {
+            state.successStreak = 0;
+            if (res.isDaily) {
+              state.exhausted = true;
+              state.exhaustedReason = res.err;
+              console.error(
+                `[${modelName}] Daily RPD quota reached (${res.err}). Stopping ${modelName} worker; other model continues if available.`
+              );
+              flushState();
+              break;
+            }
+            if (res.isSpendLimit) {
+              spendLimitRetries += 1;
+              if (spendLimitRetries > maxSpendLimitRetries) {
+                state.exhausted = true;
+                state.exhaustedReason = res.err;
+                console.error(
+                  `[${modelName}] Persistent spend-based 429 after ${maxSpendLimitRetries} rolling-window waits. Stopping ${modelName} worker cleanly.`
+                );
+                flushState();
+                break;
+              }
+              state.minIntervalMs = Math.min(12000, state.minIntervalMs + 1500);
+              const backoffMs = Math.min(150000, 45000 + (spendLimitRetries - 1) * 20000);
+              globalSpendCooldownUntil = Math.max(globalSpendCooldownUntil, Date.now() + backoffMs);
+              console.warn(
+                `[${modelName}] Rolling spend-based 429 (${spendLimitRetries}/${maxSpendLimitRetries}) on ${job.tag}; cooling down ${(backoffMs / 1000).toFixed(0)}s (pacing=${state.minIntervalMs}ms)...`
+              );
+              flushState();
+              await sleep(backoffMs);
+              continue;
+            }
+
+            consecutive429 += 1;
+            if (consecutive429 >= 5) {
+              state.exhausted = true;
+              state.exhaustedReason = res.err;
+              console.error(
+                `[${modelName}] Repeated 429 quota reached (${res.err}). Stopping ${modelName} worker; other model continues if available.`
+              );
+              flushState();
+              break;
+            }
+            state.minIntervalMs = Math.min(12000, state.minIntervalMs + 2000);
+            const backoffMs = res.retryDelayMs ?? Math.min(60000, 15000 * consecutive429);
+            console.warn(
+              `[${modelName}] RPM 429 on ${job.tag}; backing off ${(backoffMs / 1000).toFixed(0)}s and pacing to ${state.minIntervalMs}ms...`
+            );
+            await sleep(backoffMs);
+            continue;
+          }
+
+          generalAttempts += 1;
+          console.error(`[${modelName}] API error (${res.status}) on ${job.tag}: ${res.err}`);
+          if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+            break;
+          }
+          if (generalAttempts < maxGeneralAttempts) {
+            await sleep(5000 * generalAttempts);
+            continue;
+          }
+          break;
+        }
+
+        consecutive429 = 0;
+        spendLimitRetries = 0;
+        try {
+          const { dur, size } = encodeAndValidateMp3(res.raw, job);
+          progress.completed[job.relUrl] = {
+            model: job.model,
+            voice: job.voice,
+            textHash: job.textHash,
+            dur: Number(dur.toFixed(2)),
+            size,
+            recordedAt: new Date().toISOString(),
+          };
+          state.recorded += 1;
+          state.successStreak += 1;
+          if (state.successStreak >= 5 && state.minIntervalMs > 6500) {
+            state.minIntervalMs = Math.max(6500, state.minIntervalMs - 1000);
+            state.successStreak = 0;
+          }
+          totalProcessed += 1;
+          saveProgress(progress);
+          if (totalProcessed % 5 === 0) {
+            syncStaticVoiceMap(
+              STATIC_VOICE_MAP,
+              STATIC_CUTSCENE_VOICE_MAP,
+              AVAILABLE_BGM_URLS,
+              allJobs
+            );
+          }
+          console.log(
+            `  -> Saved ${job.relUrl} (${dur.toFixed(2)}s, ${(size / 1024).toFixed(1)} KB)`
+          );
+          jobSucceeded = true;
+          break;
+        } catch (encErr) {
+          generalAttempts += 1;
+          console.error(`[${modelName}] Encode/validate error on ${job.tag}: ${encErr.message}`);
+          if (generalAttempts < 3) {
+            await sleep(3000 * generalAttempts);
+            continue;
+          }
+          break;
+        }
+      }
+
+      if (!jobSucceeded) {
+        if (state.exhausted || shuttingDown) {
+          reserved -= 1;
+          break;
+        }
+        state.failed += 1;
+      }
+    }
   }
 
+  try {
+    await Promise.all([
+      runModelWorker(NARRATOR_MODEL, pendingNar),
+      runModelWorker(CHARACTER_MODEL, pendingChar),
+    ]);
+  } finally {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    cleanupTmpDir();
+  }
+
+  saveProgress(progress);
   const synced = syncStaticVoiceMap(
     STATIC_VOICE_MAP,
     STATIC_CUTSCENE_VOICE_MAP,
     AVAILABLE_BGM_URLS,
     allJobs
   );
-  console.log(`Done. Recorded ${processed} clips; synced ${synced} entries into staticVoiceMap.ts.`);
+
+  // Summary report
+  const remainingAfter = allJobs.filter((j) => {
+    const done = progress.completed[j.relUrl];
+    return !(
+      done &&
+      done.textHash === j.textHash &&
+      fs.existsSync(j.outPath) &&
+      fs.statSync(j.outPath).size >= MIN_VALID_MP3_BYTES
+    );
+  });
+  const remChar = remainingAfter.filter((j) => j.model === CHARACTER_MODEL).length;
+  const remNar = remainingAfter.filter((j) => j.model === NARRATOR_MODEL).length;
+
+  console.log('\n=== Window Summary ===');
+  console.log(
+    `Recorded this run : total=${totalProcessed} | ${CHARACTER_MODEL}=${modelStates[CHARACTER_MODEL].recorded} (failed=${modelStates[CHARACTER_MODEL].failed}, rpd429=${modelStates[CHARACTER_MODEL].exhausted}) | ${NARRATOR_MODEL}=${modelStates[NARRATOR_MODEL].recorded} (failed=${modelStates[NARRATOR_MODEL].failed}, rpd429=${modelStates[NARRATOR_MODEL].exhausted})`
+  );
+  console.log(`Synced map keys   : +${synced} entries in src/client/audio/staticVoiceMap.ts`);
+  console.log(
+    `Remaining pending : total=${remainingAfter.length} (${CHARACTER_MODEL}=${remChar}, ${NARRATOR_MODEL}=${remNar})`
+  );
+  console.log('Per-case voice coverage:');
+  for (const c of orderedCases) {
+    const cJobs = allJobs.filter((j) => j.caseId === c.id);
+    const cDone = cJobs.filter((j) => {
+      const d = progress.completed[j.relUrl];
+      return (
+        d &&
+        d.textHash === j.textHash &&
+        fs.existsSync(j.outPath) &&
+        fs.statSync(j.outPath).size >= MIN_VALID_MP3_BYTES
+      );
+    }).length;
+    const pct = ((cDone / cJobs.length) * 100).toFixed(1);
+    console.log(`  - ${c.id} [Tier ${c.difficultyTier}]: ${cDone}/${cJobs.length} (${pct}%)`);
+  }
+
+  if (modelStates[CHARACTER_MODEL].exhausted || modelStates[NARRATOR_MODEL].exhausted) {
+    console.log('Exiting with code 2 (at least one model hit daily RPD 429; progress saved cleanly).');
+    process.exit(2);
+  }
 }
 
 if (IS_MAIN) {
