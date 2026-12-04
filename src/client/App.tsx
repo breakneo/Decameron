@@ -24,11 +24,19 @@ import {
 } from '../shared/progression';
 import { buildVerdictShareCard } from '../shared/shareCard';
 import type { CaseCategory, GameState } from '../shared/types';
+import {
+  getCaseCoverArt,
+  getEvidenceArt,
+  getOpeningArt,
+  getVerdictArt,
+  getWitnessPortrait,
+} from './art';
 import { soundEngine } from './audio/soundEngine';
 import { STATIC_CUTSCENE_VOICE_MAP } from './audio/staticVoiceMap';
 import { ChronicleSourcesModal } from './components/ChronicleSourcesModal';
 import {
   FlairBadge,
+  OilPaintingPlate,
   PortraitMedallion,
   RelicSeal,
   WaxSealCrest,
@@ -460,17 +468,28 @@ export const App: React.FC = () => {
               {archiveEntries.map((entry) => {
                 const entryTier = getDifficultyMeta(entry.difficultyTier);
                 const solved = initData?.profile.solvedCaseIds.includes(entry.id);
+                const coverUrl = getCaseCoverArt(entry.id);
                 return (
                   <article
                     key={entry.id}
                     className={`dec-archive-card ${entry.playable ? 'is-playable' : 'is-sealed'}`}
                   >
+                    <OilPaintingPlate
+                      src={coverUrl}
+                      alt={entry.title}
+                      className="dec-archive-art"
+                      fallbackLabel={`N${entry.nightNumber}`}
+                    >
+                      <span className="dec-archive-art-badge">
+                        {entry.eraTag} · {entry.location}
+                      </span>
+                    </OilPaintingPlate>
                     <div className="dec-archive-card-top">
                       <span className="dec-tier-pill">
                         {entryTier.shortLabel} · {entryTier.title}
                       </span>
                       <span className="dec-era-tag">
-                        {entry.eraTag} · {entry.location}
+                        Night {entry.nightNumber}
                       </span>
                     </div>
                     <h3>{entry.title}</h3>
@@ -505,9 +524,23 @@ export const App: React.FC = () => {
         {/* DAILY VIEW — SPLASH SCREEN */}
         {viewTab === 'daily' && state.phase === 'splash' && (
           <section className="dec-splash-card">
-            <div className="dec-splash-crest">
-              <WaxSealCrest label="SPQR" size={78} />
-            </div>
+            {getCaseCoverArt(dailyCase.id) ? (
+              <div className="dec-splash-hero-wrap">
+                <OilPaintingPlate
+                  src={getCaseCoverArt(dailyCase.id)}
+                  alt={dailyCase.title}
+                  className="dec-splash-hero"
+                  fallbackLabel="SPQR"
+                />
+                <div className="dec-splash-crest is-floating">
+                  <WaxSealCrest label="SPQR" size={68} />
+                </div>
+              </div>
+            ) : (
+              <div className="dec-splash-crest">
+                <WaxSealCrest label="SPQR" size={78} />
+              </div>
+            )}
             <p className="dec-kicker">
               r/{initData?.subredditName ?? 'DecameronDaily'} · Night{' '}
               {initData?.nightNumber ?? 1} · {initData?.dayId ?? 'Today'}
@@ -574,45 +607,65 @@ export const App: React.FC = () => {
         )}
 
         {/* OPENING CINEMATIC (3 SHOTS) */}
-        {viewTab === 'daily' && state.phase === 'opening' && (
-          <section className="dec-opening-card">
-            <p className="dec-kicker">
-              {state.caseDef.chronicleTitle} · Scene {openingIdx + 1} of{' '}
-              {state.caseDef.openingShots.length}
-            </p>
-            <div className="dec-opening-plate">
-              <WaxSealCrest label={openingIdx === 0 ? 'I' : openingIdx === 1 ? 'II' : 'III'} size={64} />
-              <p className="dec-opening-caption">
-                {state.caseDef.openingShots[openingIdx]?.caption}
+        {viewTab === 'daily' && state.phase === 'opening' && (() => {
+          const openingArt = getOpeningArt(state.caseDef.id, openingIdx);
+          const romanNum = openingIdx === 0 ? 'I' : openingIdx === 1 ? 'II' : 'III';
+          return (
+            <section className="dec-opening-card">
+              <p className="dec-kicker">
+                {state.caseDef.chronicleTitle} · Scene {openingIdx + 1} of{' '}
+                {state.caseDef.openingShots.length}
               </p>
-            </div>
-            <div className="dec-opening-actions">
-              <button
-                type="button"
-                className="dec-btn dec-btn-ghost"
-                onClick={() => enterPlayingPhase()}
-              >
-                Skip to Desk
-              </button>
-              <button
-                type="button"
-                className="dec-btn dec-btn-crimson"
-                onClick={() => {
-                  soundEngine.playPageTurn();
-                  if (openingIdx < state.caseDef.openingShots.length - 1) {
-                    setOpeningIdx((i) => i + 1);
-                  } else {
-                    setState((prev) => ({ ...prev, phase: 'briefing' }));
-                  }
-                }}
-              >
-                {openingIdx < state.caseDef.openingShots.length - 1
-                  ? 'Turn Parchment'
-                  : 'Inspect Briefing'}
-              </button>
-            </div>
-          </section>
-        )}
+              {openingArt ? (
+                <OilPaintingPlate
+                  src={openingArt}
+                  alt={state.caseDef.openingShots[openingIdx]?.caption ?? state.caseDef.title}
+                  className="dec-opening-art-plate"
+                  fallbackLabel={romanNum}
+                >
+                  <div className="dec-opening-art-seal">
+                    <WaxSealCrest label={romanNum} size={46} />
+                  </div>
+                  <p className="dec-opening-art-caption">
+                    {state.caseDef.openingShots[openingIdx]?.caption}
+                  </p>
+                </OilPaintingPlate>
+              ) : (
+                <div className="dec-opening-plate">
+                  <WaxSealCrest label={romanNum} size={64} />
+                  <p className="dec-opening-caption">
+                    {state.caseDef.openingShots[openingIdx]?.caption}
+                  </p>
+                </div>
+              )}
+              <div className="dec-opening-actions">
+                <button
+                  type="button"
+                  className="dec-btn dec-btn-ghost"
+                  onClick={() => enterPlayingPhase()}
+                >
+                  Skip to Desk
+                </button>
+                <button
+                  type="button"
+                  className="dec-btn dec-btn-crimson"
+                  onClick={() => {
+                    soundEngine.playPageTurn();
+                    if (openingIdx < state.caseDef.openingShots.length - 1) {
+                      setOpeningIdx((i) => i + 1);
+                    } else {
+                      setState((prev) => ({ ...prev, phase: 'briefing' }));
+                    }
+                  }}
+                >
+                  {openingIdx < state.caseDef.openingShots.length - 1
+                    ? 'Turn Parchment'
+                    : 'Inspect Briefing'}
+                </button>
+              </div>
+            </section>
+          );
+        })()}
 
         {/* CASE BRIEFING */}
         {viewTab === 'daily' && state.phase === 'briefing' && (
@@ -626,7 +679,12 @@ export const App: React.FC = () => {
             <div className="dec-briefing-grid">
               {state.caseDef.npcs.map((npc) => (
                 <div key={npc.id} className="dec-briefing-witness">
-                  <PortraitMedallion name={npc.name} mood="calm" size={44} />
+                  <PortraitMedallion
+                    name={npc.name}
+                    mood="calm"
+                    size={58}
+                    src={getWitnessPortrait(state.caseDef.id, npc.id, 'calm')}
+                  />
                   <div>
                     <strong>{npc.name}</strong>
                     <span className="dec-witness-title">{npc.title}</span>
@@ -792,7 +850,12 @@ export const App: React.FC = () => {
                   }`}
                 >
                   <div className="dec-witness-top">
-                    <PortraitMedallion name={npc.name} mood={npc.mood} size={44} />
+                    <PortraitMedallion
+                      name={npc.name}
+                      mood={npc.mood}
+                      size={56}
+                      src={getWitnessPortrait(state.caseDef.id, npc.id, npc.mood)}
+                    />
                     <div className="dec-witness-info">
                       <strong>{npc.name}</strong>
                       <span>{npc.title}</span>
@@ -845,7 +908,11 @@ export const App: React.FC = () => {
                       className={`dec-relic-card ${selected ? 'is-selected' : ''}`}
                       onClick={() => handleToggleSelect(ev.id)}
                     >
-                      <RelicSeal artKey={ev.artKey} />
+                      <RelicSeal
+                        artKey={ev.artKey}
+                        src={getEvidenceArt(state.caseDef.id, ev.id)}
+                        title={ev.title}
+                      />
                       <div className="dec-relic-body">
                         <strong>{ev.title}</strong>
                         <span className="dec-relic-sub">{ev.shortLabel}</span>
@@ -976,10 +1043,22 @@ export const App: React.FC = () => {
         {/* VERDICT DESK */}
         {viewTab === 'daily' && state.phase === 'verdict' && (
           <section className="dec-verdict-desk">
+            {getVerdictArt(state.caseDef.id) && (
+              <OilPaintingPlate
+                src={getVerdictArt(state.caseDef.id)}
+                alt={`${state.caseDef.title} Verdict Chamber`}
+                className="dec-verdict-banner"
+                fallbackLabel="V"
+              >
+                <div className="dec-verdict-banner-caption">
+                  <span>{state.caseDef.chronicleTitle}</span>
+                </div>
+              </OilPaintingPlate>
+            )}
             <p className="dec-kicker">
               {state.caseDef.chronicleTitle} · Final Inscription
             </p>
-            <h2>Seal the Senate Chronicle</h2>
+            <h2>Seal the Chronicle</h2>
             <p className="dec-lead">{state.caseDef.verdictLead}</p>
 
             <div className="dec-verdict-list">
@@ -1069,6 +1148,18 @@ export const App: React.FC = () => {
         {viewTab === 'daily' && state.phase === 'ended' && state.ending && (
           <div className="dec-ending-wrap">
             <section className="dec-ending-card">
+              {getVerdictArt(state.caseDef.id) && (
+                <OilPaintingPlate
+                  src={getVerdictArt(state.caseDef.id)}
+                  alt={state.ending.title}
+                  className="dec-verdict-banner dec-ending-banner"
+                  fallbackLabel={state.ending.gradeCode}
+                >
+                  <div className="dec-verdict-banner-caption">
+                    <span>{state.caseDef.chronicleTitle} · {state.ending.grade}</span>
+                  </div>
+                </OilPaintingPlate>
+              )}
               <div className="dec-ending-head">
                 <div className="dec-wax-stamp-box">
                   <WaxSealCrest label={state.ending.gradeCode} size={74} />
@@ -1170,7 +1261,12 @@ export const App: React.FC = () => {
               {state.cutscene.speakerNpcId && (() => {
                 const sp = state.npcs.find((n) => n.id === state.cutscene!.speakerNpcId);
                 return sp ? (
-                  <PortraitMedallion name={sp.name} mood={sp.mood} size={56} />
+                  <PortraitMedallion
+                    name={sp.name}
+                    mood={sp.mood}
+                    size={72}
+                    src={getWitnessPortrait(state.caseDef.id, sp.id, sp.mood)}
+                  />
                 ) : null;
               })()}
               <div>
@@ -1217,7 +1313,12 @@ export const App: React.FC = () => {
                 <PortraitMedallion
                   name={activeCrosstalk.npcName}
                   mood={activeCrosstalk.mood}
-                  size={36}
+                  size={44}
+                  src={getWitnessPortrait(
+                    state.caseDef.id,
+                    activeCrosstalk.npcId,
+                    activeCrosstalk.mood
+                  )}
                 />
                 <div className="dec-crosstalk-bubble">
                   <strong>{activeCrosstalk.npcName} interjects:</strong> “{activeCrosstalk.line}”

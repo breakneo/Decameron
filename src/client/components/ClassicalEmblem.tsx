@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { EmotionMood, FlairRank } from '../../shared/types';
 
 /**
- * Pure SVG European classical heraldic medallions & wax-seal crests.
- * Ensures rich visual identity on parchment without any broken 404 image requests.
+ * European classical heraldic medallions, gilded oil-painting frames, and wax-seal crests.
+ * Displays authentic chiaroscuro WebP artwork when available, falling back cleanly to SVG crests.
  */
 
 export const WaxSealCrest: React.FC<{ label?: string; size?: number }> = ({
@@ -66,16 +66,18 @@ export const WaxSealCrest: React.FC<{ label?: string; size?: number }> = ({
 
 const MOOD_ACCENT: Record<EmotionMood, { ring: string; label: string; bg: string }> = {
   calm: { ring: '#C69C47', label: 'Composed', bg: '#2B221D' },
-  guarded: { ring: '#6A5B4B', label: 'Guarded', bg: '#241E1B' },
-  sweating: { ring: '#B55B24', label: 'Shaken', bg: '#311F16' },
-  broken: { ring: '#8B1E1E', label: 'Broken', bg: '#3B1515' },
+  guarded: { ring: '#7A6855', label: 'Guarded', bg: '#241E1B' },
+  sweating: { ring: '#C96A29', label: 'Shaken', bg: '#311F16' },
+  broken: { ring: '#9E2424', label: 'Broken', bg: '#3B1515' },
 };
 
 export const PortraitMedallion: React.FC<{
   name: string;
   mood: EmotionMood;
   size?: number;
-}> = ({ name, mood, size = 48 }) => {
+  src?: string;
+}> = ({ name, mood, size = 48, src }) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const initials = name
     .split(' ')
     .map((p) => p[0])
@@ -83,10 +85,11 @@ export const PortraitMedallion: React.FC<{
     .slice(0, 2)
     .toUpperCase();
   const accent = MOOD_ACCENT[mood] ?? MOOD_ACCENT.calm;
+  const showImage = Boolean(src && failedSrc !== src);
 
   return (
     <div
-      className={`dec-portrait-medallion mood-${mood}`}
+      className={`dec-portrait-medallion mood-${mood} ${showImage ? 'has-art' : ''}`}
       style={{
         width: size,
         height: size,
@@ -95,13 +98,46 @@ export const PortraitMedallion: React.FC<{
       }}
       title={`${name} — ${accent.label}`}
     >
-      <span className="dec-portrait-initials">{initials}</span>
+      {showImage ? (
+        <img
+          src={src}
+          alt={`${name} (${accent.label})`}
+          className="dec-portrait-img"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(src ?? null)}
+        />
+      ) : (
+        <span className="dec-portrait-initials">{initials}</span>
+      )}
       <span className="dec-portrait-dot" style={{ backgroundColor: accent.ring }} />
     </div>
   );
 };
 
-export const RelicSeal: React.FC<{ artKey: string }> = ({ artKey }) => {
+export const RelicSeal: React.FC<{ artKey: string; src?: string; title?: string }> = ({
+  artKey,
+  src,
+  title,
+}) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = Boolean(src && failedSrc !== src);
+
+  if (showImage) {
+    return (
+      <div className="dec-relic-art-frame">
+        <img
+          src={src}
+          alt={title ?? 'Physical Relic'}
+          className="dec-relic-art-img"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(src ?? null)}
+        />
+      </div>
+    );
+  }
+
   const icon =
     artKey.includes('scroll') ? (
       <path d="M12 7h14a3 3 0 0 1 0 6H12v14h12" stroke="#8B1E1E" strokeWidth="2.2" fill="none" />
@@ -120,10 +156,42 @@ export const RelicSeal: React.FC<{ artKey: string }> = ({ artKey }) => {
     );
 
   return (
-    <svg width="36" height="36" viewBox="0 0 36 36" className="dec-relic-svg" aria-hidden="true">
+    <svg width="44" height="44" viewBox="0 0 36 36" className="dec-relic-svg" aria-hidden="true">
       <circle cx="18" cy="18" r="16" fill="#EFE4C9" stroke="#C69C47" strokeWidth="1.4" />
       {icon}
     </svg>
+  );
+};
+
+export const OilPaintingPlate: React.FC<{
+  src?: string;
+  alt: string;
+  className?: string;
+  fallbackLabel?: string;
+  children?: React.ReactNode;
+}> = ({ src, alt, className = '', fallbackLabel = 'X', children }) => {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const showImage = Boolean(src && failedSrc !== src);
+
+  return (
+    <div className={`dec-oil-plate ${showImage ? 'has-art' : 'is-fallback'} ${className}`}>
+      {showImage ? (
+        <img
+          src={src}
+          alt={alt}
+          className="dec-oil-plate-img"
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(src ?? null)}
+        />
+      ) : (
+        <div className="dec-oil-plate-fallback">
+          <WaxSealCrest label={fallbackLabel} size={52} />
+        </div>
+      )}
+      <div className="dec-oil-plate-vignette" aria-hidden="true" />
+      {children}
+    </div>
   );
 };
 

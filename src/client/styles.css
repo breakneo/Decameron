@@ -1794,8 +1794,207 @@ input {
   margin: 0;
 }
 
+/* Chiaroscuro Oil Painting Frames & Dynamic Portraits */
+.dec-portrait-medallion.has-art {
+  overflow: visible;
+  box-shadow:
+    0 3px 10px rgba(20, 14, 10, 0.35),
+    inset 0 0 0 1px rgba(244, 236, 216, 0.25);
+}
+
+.dec-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+  border-radius: 50%;
+  display: block;
+  transition: filter 0.25s ease, transform 0.25s ease;
+}
+
+.dec-portrait-medallion.mood-sweating .dec-portrait-img {
+  filter: contrast(1.06) saturate(1.05);
+}
+
+.dec-portrait-medallion.mood-broken .dec-portrait-img {
+  filter: contrast(1.08) saturate(0.85);
+}
+
+.dec-relic-art-frame {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid var(--gold);
+  background: #1a1410;
+  box-shadow:
+    0 3px 10px rgba(20, 14, 10, 0.32),
+    inset 0 0 0 1px rgba(244, 236, 216, 0.18);
+}
+
+.dec-relic-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+
+.dec-relic-card:hover .dec-relic-art-img,
+.dec-relic-card.is-selected .dec-relic-art-img {
+  transform: scale(1.05);
+}
+
+.dec-oil-plate {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 2px solid rgba(198, 156, 71, 0.8);
+  background: radial-gradient(circle at 50% 30%, #2f2520, #16110e);
+  box-shadow:
+    0 6px 20px rgba(20, 14, 10, 0.28),
+    inset 0 0 0 1px rgba(244, 236, 216, 0.15);
+}
+
+.dec-oil-plate-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.dec-oil-plate-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #342923, #1a1411);
+}
+
+.dec-oil-plate-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 12, 9, 0.12) 0%,
+    rgba(16, 12, 9, 0.08) 45%,
+    rgba(16, 12, 9, 0.72) 100%
+  );
+  box-shadow: inset 0 0 24px rgba(10, 7, 5, 0.55);
+}
+
+/* Archive Shelf Cover Banner */
+.dec-archive-art {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  margin-bottom: 2px;
+}
+
+.dec-archive-art-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(20, 15, 12, 0.78);
+  border: 1px solid rgba(198, 156, 71, 0.55);
+  color: var(--parchment);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* Splash Hero Oil Canvas */
+.dec-splash-hero-wrap {
+  position: relative;
+  margin-bottom: 34px;
+}
+
+.dec-splash-hero {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+}
+
+.dec-splash-crest.is-floating {
+  position: absolute;
+  left: 50%;
+  bottom: -28px;
+  transform: translateX(-50%);
+  margin-bottom: 0;
+  z-index: 3;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45));
+}
+
+/* Opening Shot Oil Plate */
+.dec-opening-art-plate {
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  margin: 14px 0 20px;
+}
+
+.dec-opening-art-seal {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.6));
+}
+
+.dec-opening-art-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  margin: 0;
+  padding: 22px 18px 14px;
+  background: linear-gradient(180deg, transparent, rgba(16, 12, 9, 0.9) 55%);
+  color: var(--parchment-light);
+  font-size: 1.02rem;
+  line-height: 1.5;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+/* Verdict & Ending Atmospheric Header Banner */
+.dec-verdict-banner {
+  aspect-ratio: 21 / 9;
+  width: 100%;
+  margin-bottom: 16px;
+}
+
+.dec-verdict-banner-caption {
+  position: absolute;
+  left: 14px;
+  bottom: 10px;
+  z-index: 2;
+  color: #f3dfae;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
 /* Mobile Portrait (375px - 430px) Responsive Rules */
 @media (max-width: 780px) {
+  .dec-relic-art-frame {
+    width: 58px;
+    height: 58px;
+  }
+
+  .dec-opening-art-caption {
+    font-size: 0.9rem;
+    padding: 16px 12px 10px;
+  }
+
+  .dec-verdict-banner {
+    aspect-ratio: 16 / 9;
+  }
+
   .dec-topbar {
     padding: 8px 10px;
   }
