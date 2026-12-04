@@ -83,6 +83,54 @@ export const ROLE_ACTING = {
     direction:
       'a cautious, quick-witted, high-strung 35-year-old Roman chief secretary speaking lighter mid-high nervous English with subtle fear',
   },
+  // Night 2: The Death of Christopher Marlowe
+  frizer: {
+    voice: 'Orus',
+    direction:
+      'a sharp-edged, taut, calculating 34-year-old Elizabethan estate agent speaking firm British-theatre English with guarded defensive grit',
+  },
+  poley: {
+    voice: 'Charon',
+    direction:
+      'a deep, velvet-smooth, chillingly composed 44-year-old Elizabethan royal spymaster speaking cultured aristocratic English with quiet menace',
+  },
+  skeres: {
+    voice: 'Enceladus',
+    direction:
+      'a sly, low-voiced, restless 32-year-old London intelligence broker speaking raspy, hurried British stage English edged with street-level unease',
+  },
+  // Night 3: The Return of Martin Guerre
+  arnaud: {
+    voice: 'Algieba',
+    direction:
+      'a charming, silver-tongued, theatrical 34-year-old Gascon rogue speaking warm, fluent classical stage English with effortless roguish poise',
+  },
+  pierre: {
+    voice: 'Alnilam',
+    direction:
+      'a gruff, stern, booming 55-year-old Basque-Languedoc patriarch speaking weathered, forceful British-theatre English with simmering pride',
+  },
+  bertrande: {
+    voice: 'Kore',
+    direction:
+      'a poised, proud, deeply guarded 32-year-old French matron speaking clear, resonant dramatic British-theatre English carrying restrained sorrow',
+  },
+  // Night 4: The Pazzi Conspiracy
+  bagnone: {
+    voice: 'Rasalgethi',
+    direction:
+      'a clipped, tight-lipped, high-strung 35-year-old Florentine priest and chancery scribe speaking precise scholarly English with brittle fervor',
+  },
+  montesecco: {
+    voice: 'Iapetus',
+    direction:
+      'a gravelly, disciplined, soldierly 42-year-old papal condottiero captain speaking steady, blunt classical stage English with austere honor',
+  },
+  deacon: {
+    voice: 'Schedar',
+    direction:
+      'an earnest, clear-voiced, shaken 28-year-old Florentine cathedral sacristy deacon speaking devout, measured English trembling with quiet dread',
+  },
   // Night 9: The Poisoned Cup of Alexander
   iollas: {
     voice: 'Achird',
