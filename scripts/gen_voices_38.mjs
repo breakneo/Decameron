@@ -83,6 +83,70 @@ export const ROLE_ACTING = {
     direction:
       'a cautious, quick-witted, high-strung 35-year-old Roman chief secretary speaking lighter mid-high nervous English with subtle fear',
   },
+  // Night 5: The Princes in the Tower (1483 · London)
+  tyrrell: {
+    voice: 'Charon',
+    direction:
+      'a cool, calculating, velvet-voiced 38-year-old Tudor courtier and Master of the Horse speaking crisp, dark aristocratic English with icy restraint',
+  },
+  brackenbury: {
+    voice: 'Alnilam',
+    direction:
+      'a disciplined, deep-chested, battle-tested 48-year-old Constable of the Tower speaking firm, resonant military British English heavy with conflicted honor',
+  },
+  argentine: {
+    voice: 'Enceladus',
+    direction:
+      'a gentle, scholarly, haunted 42-year-old Cambridge-trained royal physician speaking articulate, slightly hushed English tinged with moral dread',
+  },
+  // Night 6: The Murder at Kirk o' Field (1567 · Edinburgh)
+  paris: {
+    voice: 'Achird',
+    direction:
+      'a nimble, slick-tongued 30-year-old French valet in Scottish court service speaking quick, lighter-pitched English with subtle French cadence and darting evasiveness',
+  },
+  steward: {
+    voice: 'Orus',
+    direction:
+      'a severe, methodical, tightly buttoned 52-year-old Scottish noble household steward speaking clipped, austere low-mid British-Scottish English with frosty formality',
+  },
+  nelson: {
+    voice: 'Iapetus',
+    direction:
+      'a bruised, earnest, plainspoken 34-year-old surviving bedchamber servant speaking weathered, slightly breathless northern British English marked by lingering shock',
+  },
+  // Night 7: The Relapse of Joan of Arc (1431 · Rouen)
+  cauchon: {
+    voice: 'Zubenelgenubi',
+    direction:
+      'an imperious, sonorous, politically ruthless 60-year-old Bishop of Beauvais speaking commanding, oratorical classical English with weighty ecclesiastical authority',
+  },
+  manchon: {
+    voice: 'Schedar',
+    direction:
+      'a precise, guarded, ink-stained 40-year-old tribunal chief notary speaking measured, dry clerical English masking quiet fear beneath legal precision',
+  },
+  massieu: {
+    voice: 'Sadachbia',
+    direction:
+      'a younger, conscience-stricken 29-year-old court bailiff priest speaking clear, higher-register dramatic English strained by guilt and sudden courage',
+  },
+  // Night 8: The Man in the Iron Mask (1703 · Paris)
+  saintmars: {
+    voice: 'Gacrux',
+    direction:
+      'a weathered, gravelly, flint-hard 77-year-old Bastille Governor and veteran musketeer speaking terse, gravelly low-register English with unyielding iron discipline',
+  },
+  dujunca: {
+    voice: 'Umbriel',
+    direction:
+      'an orderly, upright, quietly burdened 47-year-old King’s Lieutenant of the Bastille speaking steady, formal mid-register military English with clipped bureaucratic poise',
+  },
+  giraut: {
+    voice: 'Rasalgethi',
+    direction:
+      'a solemn, soft-spoken, aged 64-year-old Bastille chaplain speaking grave, compassionate, low-toned English carrying the hush of the confessional',
+  },
 };
 
 const FALLBACK_ACTING_POOL = [
@@ -117,9 +181,9 @@ export function resolveRoleActing(npcId, npcIndex = 0) {
   return FALLBACK_ACTING_POOL[Math.abs(npcIndex) % FALLBACK_ACTING_POOL.length];
 }
 
-export function extractSpokenText(raw) {
+export function extractSpokenText(raw, { keepFull = false } = {}) {
   const s = String(raw ?? '').trim();
-  const quoted = s.match(/["“]([^"”]+)["”]/);
+  const quoted = keepFull ? null : s.match(/["“]([^"”]+)["”]/);
   const base = quoted ? quoted[1] : s;
   return base
     .replace(/\([^)]*\)/g, ' ')
@@ -177,9 +241,9 @@ export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap)
   const pushJob = (relUrl, npcId, mood, rawText, tag, mapTargets = {}) => {
     if (seenUrls.has(relUrl)) return;
     seenUrls.add(relUrl);
-    const spoken = extractSpokenText(rawText);
-    if (!spoken) throw new Error(`Empty spoken text for ${caseDef.id} / ${tag}`);
     const isNarrator = npcId === 'narrator';
+    const spoken = extractSpokenText(rawText, { keepFull: isNarrator });
+    if (!spoken) throw new Error(`Empty spoken text for ${caseDef.id} / ${tag}`);
     const model = isNarrator ? NARRATOR_MODEL : CHARACTER_MODEL;
     const role = resolveRoleActing(npcId, npcIndexMap.get(npcId) ?? 0);
 
@@ -218,7 +282,7 @@ export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap)
   // 2) 3 relic narrations
   for (const ev of caseDef.evidences) {
     const text = `${ev.title}. ${ev.detail}`;
-    const k = `narrator:${extractSpokenText(text).slice(0, 220)}`;
+    const k = `narrator:${extractSpokenText(text, { keepFull: true }).slice(0, 220)}`;
     const url = existingVoiceMap[k] || `/audio/voice/${prefix}_nar_ev_${safeSlug(ev.id)}.mp3`;
     pushJob(url, 'narrator', 'narrator', text, `ev:${ev.id}`, { voiceKeys: [k] });
   }

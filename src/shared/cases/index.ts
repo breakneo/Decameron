@@ -1,10 +1,24 @@
 import type { CaseCatalogEntry, CaseDefinition } from '../types';
 import { IDES_OF_MARCH_CASE } from './idesOfMarch';
+import { PRINCES_IN_THE_TOWER_CASE } from './princesInTheTower';
+import { KIRK_O_FIELD_CASE } from './kirkOField';
+import { JOAN_OF_ARC_CASE } from './joanOfArc';
+import { IRON_MASK_CASE } from './ironMask';
 
-export { IDES_OF_MARCH_CASE };
+export {
+  IDES_OF_MARCH_CASE,
+  PRINCES_IN_THE_TOWER_CASE,
+  KIRK_O_FIELD_CASE,
+  JOAN_OF_ARC_CASE,
+  IRON_MASK_CASE,
+};
 
 export const PLAYABLE_CASES: Record<string, CaseDefinition> = {
   [IDES_OF_MARCH_CASE.id]: IDES_OF_MARCH_CASE,
+  [PRINCES_IN_THE_TOWER_CASE.id]: PRINCES_IN_THE_TOWER_CASE,
+  [KIRK_O_FIELD_CASE.id]: KIRK_O_FIELD_CASE,
+  [JOAN_OF_ARC_CASE.id]: JOAN_OF_ARC_CASE,
+  [IRON_MASK_CASE.id]: IRON_MASK_CASE,
 };
 
 export const PLAYABLE_CASE_LIST: CaseDefinition[] = Object.values(PLAYABLE_CASES);
@@ -74,7 +88,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1483,
     category: 'crown',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 5,
     weatherTheme: 'sleet',
     bgmTheme: 'crown-chamber',
@@ -87,7 +101,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1567,
     category: 'magistrate',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 6,
     weatherTheme: 'snow',
     bgmTheme: 'magistrate-court',
@@ -100,7 +114,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1431,
     category: 'state',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 7,
     weatherTheme: 'autumn-rain',
     bgmTheme: 'state-tribunal',
@@ -113,7 +127,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1703,
     category: 'lore',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 8,
     weatherTheme: 'sleet',
     bgmTheme: 'chronicle-hall',
