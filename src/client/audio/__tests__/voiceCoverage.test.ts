@@ -4,6 +4,10 @@ import { describe, expect, it } from 'vitest';
 import {
   CHRISTOPHER_MARLOWE_CASE,
   IDES_OF_MARCH_CASE,
+  MARTIN_GUERRE_CASE,
+  PAZZI_CONSPIRACY_CASE,
+  PLAYABLE_CASE_LIST,
+  PRINCES_IN_THE_TOWER_CASE,
 } from '../../../shared/cases';
 import { createInitialGameState } from '../../../shared/gameReducer';
 import type { CaseDefinition, ClashCutscene, EndingId } from '../../../shared/types';
@@ -34,9 +38,10 @@ function assertPhysicalAudio(relUrl: string | null | undefined, label: string): 
   return relUrl!;
 }
 
-function verifyFull47ClipCoverage(caseDef: CaseDefinition) {
+function verifyFullClipCoverage(caseDef: CaseDefinition) {
   const uniqueUrls = new Set<string>();
   const baseState = createInitialGameState(caseDef, { initialPhase: 'playing' });
+  const isTier1 = (caseDef.difficultyTier ?? 1) === 1;
 
   // 1) Opening shots (3)
   expect(caseDef.openingShots).toHaveLength(3);
@@ -184,27 +189,92 @@ function verifyFull47ClipCoverage(caseDef: CaseDefinition) {
     uniqueUrls.add(assertPhysicalAudio(resolveVoiceUrlById(key), key));
   }
 
-  // Exact full count: 3 + 3 + 11 + 1 + 9 + 9 + 3 + 3 + 5 = 47 unique MP3 clips
-  expect(uniqueUrls.size).toBe(47);
+  // 8) Tier 2-5 bluff clips (3 unique MP3s, shared by bluffed testimony slip & bluff cutscene)
+  const bluffRules = isTier1 ? [] : caseDef.contradictions.filter((r) => Boolean(r.bluff));
+  for (const rule of bluffRules) {
+    const targetSlip = baseState.slips.find((s) => s.id === rule.revisedSlipId)!;
+    const bluffedState = {
+      ...baseState,
+      bluffedRuleIds: [rule.id],
+    };
+    const bluffedSlip = {
+      ...targetSlip,
+      locked: false,
+      version: 2,
+      bluffed: true,
+      currentText: rule.bluff!.newText,
+    };
+    const slipKey = resolveSlipVoiceKey(bluffedState, bluffedSlip);
+    expect(slipKey).toBe(`${caseDef.id}:bluff:${rule.id}`);
+    const bluffUrl = assertPhysicalAudio(resolveVoiceUrlById(slipKey), slipKey!);
+
+    const bluffCut: ClashCutscene = {
+      speakerNpcId: rule.speakerNpcId,
+      outcome: 'bluff',
+      ruleId: rule.id,
+      headline: 'Witness Bluffs',
+      dialogue: rule.bluff!.newText,
+      newFacts: [],
+    };
+    const cutKeys = resolveCutsceneVoiceKeys(caseDef.id, bluffCut);
+    expect(cutKeys).toEqual([`${caseDef.id}:bluff:${rule.id}`]);
+    expect(resolveVoiceUrlById(cutKeys[0])).toBe(bluffUrl);
+    uniqueUrls.add(bluffUrl);
+  }
+
+  // Exact full count: 47 for Tier 1, 50 (47 + 3 bluff) for Tier 2-5
+  const expectedCount = isTier1 ? 47 : 47 + bluffRules.length;
+  expect(uniqueUrls.size).toBe(expectedCount);
 }
 
 describe('Decameron 7-Node Pre-Recorded 3.8 TTS Voice Coverage & Physical Integrity', () => {
   it('resolves all 47/47 clips for Night 1 (ides-of-march) across all 7 court playback nodes', () => {
-    verifyFull47ClipCoverage(IDES_OF_MARCH_CASE);
+    verifyFullClipCoverage(IDES_OF_MARCH_CASE);
   });
 
   it('resolves all 47/47 clips for Night 2 (christopher-marlowe) across all 7 court playback nodes', () => {
-    verifyFull47ClipCoverage(CHRISTOPHER_MARLOWE_CASE);
+    verifyFullClipCoverage(CHRISTOPHER_MARLOWE_CASE);
   });
 
-  it('registers all 155 physically present MP3 clips in STATIC_ID_VOICE_MAP with zero phantom URLs and all 4 Lyria BGMs intact', () => {
+  it('resolves all 47/47 clips for Night 3 (martin-guerre) across all 7 court playback nodes', () => {
+    verifyFullClipCoverage(MARTIN_GUERRE_CASE);
+  });
+
+  it('resolves all 47/47 clips for Night 4 (pazzi-conspiracy) across all 7 court playback nodes', () => {
+    verifyFullClipCoverage(PAZZI_CONSPIRACY_CASE);
+  });
+
+  it('resolves all 50/50 clips (incl. 3 bluffs) for Night 5 (princes-in-the-tower) across all court playback nodes', () => {
+    verifyFullClipCoverage(PRINCES_IN_THE_TOWER_CASE);
+  });
+
+  it('resolves all 110/110 narrator clips (opening, relics, endings) across all 10 Season 1 dossiers', () => {
+    const narratorUrls = new Set<string>();
+    for (const caseDef of PLAYABLE_CASE_LIST) {
+      caseDef.openingShots.forEach((_, idx) => {
+        const key = resolveOpeningVoiceKey(caseDef.id, idx);
+        narratorUrls.add(assertPhysicalAudio(resolveVoiceUrlById(key), key));
+      });
+      for (const ev of caseDef.evidences) {
+        const key = resolveEvidenceVoiceKey(caseDef.id, ev.id);
+        narratorUrls.add(assertPhysicalAudio(resolveVoiceUrlById(key), key));
+      }
+      for (const endId of ENDING_IDS) {
+        const key = resolveEndingVoiceKey(caseDef.id, endId);
+        narratorUrls.add(assertPhysicalAudio(resolveVoiceUrlById(key), key));
+      }
+    }
+    expect(narratorUrls.size).toBe(110);
+  });
+
+  it('registers all 306 physically present MP3 clips in STATIC_ID_VOICE_MAP with zero phantom URLs and all 4 Lyria BGMs intact', () => {
     const diskVoiceFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'audio', 'voice'))
       .filter((f) => f.endsWith('.mp3'));
-    expect(diskVoiceFiles).toHaveLength(155);
+    expect(diskVoiceFiles).toHaveLength(306);
 
     const mappedUniqueVoiceUrls = new Set(Object.values(STATIC_ID_VOICE_MAP));
-    expect(mappedUniqueVoiceUrls.size).toBe(155);
+    expect(mappedUniqueVoiceUrls.size).toBe(306);
 
     for (const [k, url] of Object.entries(STATIC_ID_VOICE_MAP)) {
       assertPhysicalAudio(url, `STATIC_ID_VOICE_MAP[${k}]`);
