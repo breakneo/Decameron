@@ -83,6 +83,38 @@ export const ROLE_ACTING = {
     direction:
       'a cautious, quick-witted, high-strung 35-year-old Roman chief secretary speaking lighter mid-high nervous English with subtle fear',
   },
+  // Night 9: The Poisoned Cup of Alexander
+  iollas: {
+    voice: 'Achird',
+    direction:
+      'a poised, sharp-tongued, brittle 26-year-old Macedonian royal cupbearer speaking refined aristocratic British-theatre English with concealed dread',
+  },
+  perdiccas: {
+    voice: 'Orus',
+    direction:
+      'a stern, commanding, iron-willed 42-year-old Macedonian guard commander and Chiliarch speaking resonant martial British-theatre English with cool authority',
+  },
+  philip: {
+    voice: 'Iapetus',
+    direction:
+      'a weary, thoughtful, scholarly 54-year-old Greek campaign physician speaking measured classical British-theatre English shadowed by guilt',
+  },
+  // Night 10: The Fall of the Knights Templar
+  molay: {
+    voice: 'Zubenelgenubi',
+    direction:
+      'a weathered, deep-voiced, dignified 63-year-old Templar Grand Master speaking solemn battle-scarred British-theatre English with resolute gravitas',
+  },
+  nogaret: {
+    voice: 'Sadaltager',
+    direction:
+      'an icy, razor-sharp, calculating 47-year-old French Keeper of the Royal Seal speaking crisp legalistic aristocratic English with chilling composure',
+  },
+  floyran: {
+    voice: 'Puck',
+    direction:
+      'a nervous, agile, sharp-eyed 38-year-old defector Templar bursar speaking lighter mid-high furtive English tinged with self-preservation',
+  },
 };
 
 const FALLBACK_ACTING_POOL = [

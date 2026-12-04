@@ -1,10 +1,14 @@
 import type { CaseCatalogEntry, CaseDefinition } from '../types';
 import { IDES_OF_MARCH_CASE } from './idesOfMarch';
+import { ALEXANDER_CUP_CASE } from './alexanderCup';
+import { KNIGHTS_TEMPLAR_CASE } from './knightsTemplar';
 
-export { IDES_OF_MARCH_CASE };
+export { IDES_OF_MARCH_CASE, ALEXANDER_CUP_CASE, KNIGHTS_TEMPLAR_CASE };
 
 export const PLAYABLE_CASES: Record<string, CaseDefinition> = {
   [IDES_OF_MARCH_CASE.id]: IDES_OF_MARCH_CASE,
+  [ALEXANDER_CUP_CASE.id]: ALEXANDER_CUP_CASE,
+  [KNIGHTS_TEMPLAR_CASE.id]: KNIGHTS_TEMPLAR_CASE,
 };
 
 export const PLAYABLE_CASE_LIST: CaseDefinition[] = Object.values(PLAYABLE_CASES);
@@ -126,7 +130,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: -323,
     category: 'crown',
     difficultyTier: 3,
-    playable: false,
+    playable: true,
     nightNumber: 9,
     weatherTheme: 'heat-dust',
     bgmTheme: 'crown-chamber',
@@ -139,7 +143,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1307,
     category: 'state',
     difficultyTier: 3,
-    playable: false,
+    playable: true,
     nightNumber: 10,
     weatherTheme: 'blizzard',
     bgmTheme: 'state-tribunal',

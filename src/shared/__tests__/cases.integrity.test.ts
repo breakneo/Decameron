@@ -1,9 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ALEXANDER_CUP_CASE,
   IDES_OF_MARCH_CASE,
+  KNIGHTS_TEMPLAR_CASE,
   PLAYABLE_CASE_LIST,
   SEASON_ONE_CATALOG,
 } from '../cases';
+import { AVAILABLE_BGM_URLS } from '../../client/audio/staticVoiceMap';
 import {
   BANNED_TECH_WORDS_REGEX,
   countEnglishWords,
@@ -423,5 +426,203 @@ describe('Engine Mechanics: Tier Rules, Two-Stage Hints, Crosstalk, Persistence 
     expect(resolveFlairRank(2, 1, 1)).toBe('Town Bailiff');
     expect(resolveFlairRank(5, 3, 2)).toBe('Royal Inquisitor');
     expect(resolveFlairRank(7, 7, 4)).toBe('Grand Chronicler');
+  });
+});
+
+describe('Tier 3 Hardcore Dossiers (Nights 9-10) & Lyria BGM Assets', () => {
+  it('Night 9 (alexander-cup): passes 2 same-card cascades, 2+1 worst-case 3-bluff run (>= 3 tapers left), and all 5 endings', () => {
+    const cascades = findSameCardCascades(ALEXANDER_CUP_CASE);
+    expect(cascades.map((c) => `${c.r1.id}->${c.r2.id}`)).toEqual([
+      'r1-iollas-cup->r2-philip-tonic',
+      'r6-perdiccas-secret->r8-philip-bedside',
+    ]);
+
+    const bluffRules = ALEXANDER_CUP_CASE.contradictions.filter((r) => Boolean(r.bluff));
+    expect(bluffRules).toHaveLength(3);
+    const speakerCounts = bluffRules.reduce<Record<string, number>>((acc, r) => {
+      acc[r.speakerNpcId] = (acc[r.speakerNpcId] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(Object.values(speakerCounts).sort()).toEqual([1, 2]);
+
+    // Cascade rules must NOT trigger before their prerequisite revises the card
+    let s = createInitialGameState(ALEXANDER_CUP_CASE, { initialPhase: 'playing' });
+    expect(previewClash(s, 'f1', 'i1').outcome).toBe('miss');
+    expect(previewClash(s, 'f4', 'p3').outcome).toBe('miss');
+
+    // Trigger all 3 bluffs in a single native Tier 3 run
+    s = clash(s, 'p2', 'ev-diary'); // Bluff #3 (Perdiccas) -> 9 tapers
+    expect(s.cutscene?.outcome).toBe('bluff');
+    s = clash(s, 'i2', 'ev-phial'); // Bluff #1 (Iollas) -> 8 tapers
+    expect(s.cutscene?.outcome).toBe('bluff');
+    s = clash(s, 'i3', 'ev-cup'); // Bluff #2 (Iollas) -> 7 tapers, guard 40 / crack 45
+    expect(s.cutscene?.outcome).toBe('bluff');
+    expect(s.bluffedRuleIds).toHaveLength(3);
+    expect(s.candles).toBe(7);
+
+    // Pierce Iollas bluffs for 0 tapers -> b_truth + a_truth
+    s = clash(s, 'i2', 'ev-phial');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.cutscene?.piercedBluff).toBe(true);
+    expect(s.candles).toBe(7);
+    expect(factStatus(s, 'B')).toBe('proven');
+
+    // Hit r1 (i1 x ev-cup) -> unlocks a_scapegoat & drops Perdiccas guard to 20 (unlocks p4!) -> 6 tapers
+    s = clash(s, 'i1', 'ev-cup');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.unlockedVersionIds).toContain('a_scapegoat');
+    expect(s.npcs.find((n) => n.id === 'perdiccas')!.secretUnlocked).toBe(true);
+    expect(s.candles).toBe(6);
+
+    // Cascade #1 now fires on revised i1 -> f1 x i1 -> a_truth -> 5 tapers
+    s = clash(s, 'f1', 'i1');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(factStatus(s, 'A')).toBe('proven');
+    expect(s.candles).toBe(5);
+
+    // Pierce Perdiccas bluff for 0 tapers -> c_truth -> 5 tapers
+    s = clash(s, 'p2', 'ev-diary');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.cutscene?.piercedBluff).toBe(true);
+    expect(factStatus(s, 'C')).toBe('proven');
+    expect(s.candles).toBe(5);
+
+    // Hit r6 (p3 x p4) -> 4 tapers, then Cascade #2 (f4 x p3) -> d_truth -> 3 tapers left!
+    s = clash(s, 'p3', 'p4');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.candles).toBe(4);
+    s = clash(s, 'f4', 'p3');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(factStatus(s, 'D')).toBe('proven');
+    expect(s.candles).toBe(3);
+    expect(s.candles).toBeGreaterThanOrEqual(3);
+
+    // All 5 endings verified
+    const base = createInitialGameState(ALEXANDER_CUP_CASE, { initialPhase: 'playing' });
+    expect(
+      resolveVerdict(base, { A: 'a_official', B: 'b_official', C: 'c_official', D: 'd_official' }).ending?.id
+    ).toBe('sealed');
+    expect(
+      resolveVerdict(s, { A: 'a_scapegoat', B: 'b_official', C: 'c_official', D: 'd_official' }).ending?.id
+    ).toBe('scapegoat');
+    expect(
+      resolveVerdict(s, { A: 'a_official', B: 'b_official', C: 'c_official', D: 'd_official' }).ending?.id
+    ).toBe('curved');
+    expect(
+      resolveVerdict(s, { A: 'a_truth', B: 'b_truth', C: DOUBT, D: DOUBT }).ending?.id
+    ).toBe('partial');
+    const truthRes = resolveVerdict(s, { A: 'a_truth', B: 'b_truth', C: 'c_truth', D: 'd_truth' });
+    expect(truthRes.ending?.id).toBe('truth');
+    expect(truthRes.ending?.gradeCode).toBe('S');
+  });
+
+  it('Night 10 (knights-templar): passes 2 same-card cascades, 2+1 worst-case 3-bluff run (>= 3 tapers left), and all 5 endings', () => {
+    const cascades = findSameCardCascades(KNIGHTS_TEMPLAR_CASE);
+    expect(cascades.map((c) => `${c.r1.id}->${c.r2.id}`)).toEqual([
+      'r1-molay-chinon->r2-floyran-cellar',
+      'r6-nogaret-secret->r8-floyran-september',
+    ]);
+
+    const bluffRules = KNIGHTS_TEMPLAR_CASE.contradictions.filter((r) => Boolean(r.bluff));
+    expect(bluffRules).toHaveLength(3);
+    const speakerCounts = bluffRules.reduce<Record<string, number>>((acc, r) => {
+      acc[r.speakerNpcId] = (acc[r.speakerNpcId] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(Object.values(speakerCounts).sort()).toEqual([1, 2]);
+
+    // Cascade rules must NOT trigger before prerequisite revises the card
+    let s = createInitialGameState(KNIGHTS_TEMPLAR_CASE, { initialPhase: 'playing' });
+    expect(previewClash(s, 'e4', 'm4').outcome).toBe('miss');
+    expect(previewClash(s, 'e1', 'n3').outcome).toBe('miss');
+
+    // Trigger all 3 bluffs in a single native Tier 3 run
+    s = clash(s, 'n2', 'ev-orders'); // Bluff #3 (Nogaret) -> 9 tapers
+    expect(s.cutscene?.outcome).toBe('bluff');
+    s = clash(s, 'm2', 'ev-manifest'); // Bluff #1 (Molay) -> 8 tapers
+    expect(s.cutscene?.outcome).toBe('bluff');
+    s = clash(s, 'm3', 'ev-chinon'); // Bluff #2 (Molay) -> 7 tapers, guard 40 / crack 45
+    expect(s.cutscene?.outcome).toBe('bluff');
+    expect(s.bluffedRuleIds).toHaveLength(3);
+    expect(s.candles).toBe(7);
+
+    // Pierce both Molay bluffs for 0 tapers -> b_truth + a_truth
+    s = clash(s, 'm2', 'ev-manifest');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.cutscene?.piercedBluff).toBe(true);
+    expect(factStatus(s, 'B')).toBe('proven');
+    s = clash(s, 'm3', 'ev-chinon');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.cutscene?.piercedBluff).toBe(true);
+    expect(factStatus(s, 'A')).toBe('proven');
+    expect(s.candles).toBe(7);
+
+    // Hit r1 (m4 x ev-chinon) -> unlocks a_scapegoat & drops Nogaret guard to 20 (unlocks n4!) -> 6 tapers
+    s = clash(s, 'm4', 'ev-chinon');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.unlockedVersionIds).toContain('a_scapegoat');
+    expect(s.npcs.find((n) => n.id === 'nogaret')!.secretUnlocked).toBe(true);
+    expect(s.candles).toBe(6);
+
+    // Cascade #1 now fires on revised m4 -> e4 x m4 -> d_truth -> 5 tapers
+    s = clash(s, 'e4', 'm4');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(factStatus(s, 'D')).toBe('proven');
+    expect(s.candles).toBe(5);
+
+    // Pierce Nogaret bluff for 0 tapers -> c_truth -> 5 tapers
+    s = clash(s, 'n2', 'ev-orders');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.cutscene?.piercedBluff).toBe(true);
+    expect(factStatus(s, 'C')).toBe('proven');
+    expect(s.candles).toBe(5);
+
+    // Also verify Cascade #2 (r6 -> n3 -> r8) -> 3 tapers remaining!
+    s = clash(s, 'n3', 'n4');
+    expect(s.cutscene?.outcome).toBe('hit');
+    s = clash(s, 'e1', 'n3');
+    expect(s.cutscene?.outcome).toBe('hit');
+    expect(s.candles).toBe(3);
+    expect(s.candles).toBeGreaterThanOrEqual(3);
+
+    // All 5 endings verified
+    const base = createInitialGameState(KNIGHTS_TEMPLAR_CASE, { initialPhase: 'playing' });
+    expect(
+      resolveVerdict(base, { A: 'a_official', B: 'b_official', C: 'c_official', D: 'd_official' }).ending?.id
+    ).toBe('sealed');
+    expect(
+      resolveVerdict(s, { A: 'a_scapegoat', B: 'b_official', C: 'c_official', D: 'd_official' }).ending?.id
+    ).toBe('scapegoat');
+    expect(
+      resolveVerdict(s, { A: 'a_official', B: 'b_official', C: 'c_official', D: 'd_official' }).ending?.id
+    ).toBe('curved');
+    expect(
+      resolveVerdict(s, { A: 'a_truth', B: 'b_truth', C: DOUBT, D: DOUBT }).ending?.id
+    ).toBe('partial');
+    const truthRes = resolveVerdict(s, { A: 'a_truth', B: 'b_truth', C: 'c_truth', D: 'd_truth' });
+    expect(truthRes.ending?.id).toBe('truth');
+    expect(truthRes.ending?.gradeCode).toBe('S');
+  });
+
+  it('registers all 4 physically present Lyria classical acoustic BGM tracks in AVAILABLE_BGM_URLS', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const expectedKeys = ['crown-chamber', 'state-tribunal', 'magistrate-court', 'chronicle-hall'];
+
+    for (const key of expectedKeys) {
+      const url = AVAILABLE_BGM_URLS[key];
+      expect(url, `Missing AVAILABLE_BGM_URLS['${key}']`).toBe(`/audio/bgm/${key}.mp3`);
+      const fullPath = path.resolve(process.cwd(), 'public', url.replace(/^\//, ''));
+      expect(fs.existsSync(fullPath), `Missing BGM file: ${fullPath}`).toBe(true);
+      const bytes = fs.statSync(fullPath).size;
+      expect(bytes).toBeGreaterThan(150_000);
+      expect(bytes).toBeLessThanOrEqual(800 * 1024);
+    }
+
+    // Ensure zero Chinese characters in Tier 3 case files
+    for (const rel of ['src/shared/cases/alexanderCup.ts', 'src/shared/cases/knightsTemplar.ts']) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      expect(content, `${rel} must contain zero Chinese characters`).not.toMatch(/[\u4e00-\u9fff]/);
+    }
   });
 });
