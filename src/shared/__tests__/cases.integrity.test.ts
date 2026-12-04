@@ -325,6 +325,15 @@ describe('Decameron 8-Gate Mathematical Integrity Suite', () => {
     const path = await import('node:path');
     const uiFiles = [
       'src/client/App.tsx',
+      'src/client/audio/voiceEngine.ts',
+      'src/client/components/HomeCover.tsx',
+      'src/client/components/OpeningCinematic.tsx',
+      'src/client/components/Cutscene.tsx',
+      'src/client/components/VerdictDesk.tsx',
+      'src/client/components/EndingScreen.tsx',
+      'src/client/components/OnboardingTour.tsx',
+      'src/client/components/Portrait.tsx',
+      'src/client/components/GlossText.tsx',
       'src/client/components/CourtOfReddit.tsx',
       'src/client/components/WaxTapersBar.tsx',
       'src/client/components/ChronicleSourcesModal.tsx',

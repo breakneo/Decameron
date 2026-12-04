@@ -1,16 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InitResponse } from '../shared/apiTypes';
-import { getCaseById, SEASON_ONE_CATALOG } from '../shared/cases';
-import { buildCrosstalk } from '../shared/crosstalk';
+import { getCaseById } from '../shared/cases';
+import { buildCrosstalk, type CrosstalkEvent } from '../shared/crosstalk';
 import {
   applyClash,
   buildDeterministicProposal,
   computeTrialScore,
   createInitialGameState,
-  DOUBT,
   factStatus,
   getCardLabel,
+  getRulesForTier,
   hydrateGameState,
+  previewClash,
   resolveVerdict,
   serializeSessionSnapshot,
 } from '../shared/gameReducer';
@@ -18,32 +19,29 @@ import {
   CASE_CATEGORIES,
   getChroniclerHint,
   getDifficultyMeta,
+  getWatchInfo,
   isOnboardingAvailable,
   shouldAutoOpenTour,
-  sortCategoryCases,
 } from '../shared/progression';
 import { buildVerdictShareCard } from '../shared/shareCard';
-import type { CaseCategory, GameState } from '../shared/types';
-import {
-  getCaseCoverArt,
-  getEvidenceArt,
-  getOpeningArt,
-  getVerdictArt,
-  getWitnessPortrait,
-} from './art';
+import type { GameState, TestimonySlip, WitnessState } from '../shared/types';
+import { getCaseCoverArt, getEvidenceArt } from './art';
 import { soundEngine } from './audio/soundEngine';
-import { STATIC_CUTSCENE_VOICE_MAP } from './audio/staticVoiceMap';
-import { ChronicleSourcesModal } from './components/ChronicleSourcesModal';
 import {
-  FlairBadge,
-  OilPaintingPlate,
-  PortraitMedallion,
-  RelicSeal,
-  WaxSealCrest,
-} from './components/ClassicalEmblem';
-import { CourtOfReddit } from './components/CourtOfReddit';
-import { OnboardingModal } from './components/OnboardingModal';
-import { WaxTapersBar } from './components/WaxTapersBar';
+  resolveEvidenceVoiceKey,
+  resolveSlipVoiceKey,
+  voiceEngine,
+} from './audio/voiceEngine';
+import { ChronicleSourcesModal } from './components/ChronicleSourcesModal';
+import { RelicSeal, WaxSealCrest } from './components/ClassicalEmblem';
+import { Cutscene } from './components/Cutscene';
+import { EndingScreen } from './components/EndingScreen';
+import { GlossText } from './components/GlossText';
+import { HomeCover } from './components/HomeCover';
+import { OnboardingTour } from './components/OnboardingTour';
+import { OpeningCinematic } from './components/OpeningCinematic';
+import { Portrait } from './components/Portrait';
+import { VerdictDesk } from './components/VerdictDesk';
 import { WeatherOverlay } from './components/WeatherOverlay';
 import {
   fetchInitData,
@@ -54,33 +52,78 @@ import {
 } from './services/communityClient';
 
 const TOUR_DONE_KEY = 'decameron_tour_done_v1';
+const ROMAN_NUM = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+const MOOD_LABELS = {
+  calm: 'Composed',
+  guarded: 'Guarded',
+  sweating: 'Shaken',
+  broken: 'Broken',
+} as const;
+
+function readTourDone(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(TOUR_DONE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markTourDone() {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(TOUR_DONE_KEY, '1');
+  } catch {
+    // Ignore storage restriction in private browsing
+  }
+}
 
 export const App: React.FC = () => {
   const [initData, setInitData] = useState<InitResponse | null>(null);
-  const [viewTab, setViewTab] = useState<'daily' | 'archive'>('daily');
-  const [activeBook, setActiveBook] = useState<CaseCategory>('crown');
+  const [selectedCaseId, setSelectedCaseId] = useState<string>('ides-of-march');
   const [state, setState] = useState<GameState>(() =>
     createInitialGameState(getCaseById('ides-of-march'), { initialPhase: 'splash' })
   );
-  const [openingIdx, setOpeningIdx] = useState(0);
-  const [muted, setMuted] = useState(false);
-  const [showSources, setShowSources] = useState(false);
-  const [showNotesDrawer, setShowNotesDrawer] = useState(false);
-  const [showTour, setShowTour] = useState(false);
-  const [tourDone, setTourDone] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem(TOUR_DONE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
-  const [hintExpandedRuleId, setHintExpandedRuleId] = useState<string | null>(null);
-  const [draftChoices, setDraftChoices] = useState<Record<string, string>>({});
+  const [musicMuted, setMusicMuted] = useState(false);
+  const [voiceSnap, setVoiceSnap] = useState(() => voiceEngine.getSnapshot());
+  const [sourcesCaseId, setSourcesCaseId] = useState<string | null>(null);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<string>(
+    () => getCaseById('ides-of-march').npcs[0].id
+  );
+  const [hintSeen, setHintSeen] = useState(false);
+  const [stuckHintState, setStuckHintState] = useState<{
+    ruleId: string;
+    stage: 1 | 2;
+  } | null>(null);
+  const [openMeterTip, setOpenMeterTip] = useState<string | null>(null);
+  const [flipIds, setFlipIds] = useState<string[]>([]);
+  const [crosstalk, setCrosstalk] = useState<(CrosstalkEvent & { seq: number }) | null>(null);
+  const [candleFx, setCandleFx] = useState<{
+    seq: number;
+    kind: 'burn' | 'miss' | 'free';
+    label: string;
+    extinguishedIndices: number[];
+    milestone?: string;
+  } | null>(null);
   const [postingComment, setPostingComment] = useState(false);
   const [commentPosted, setCommentPosted] = useState(false);
   const [commentNotice, setCommentNotice] = useState<string | null>(null);
   const [submittingVerdict, setSubmittingVerdict] = useState(false);
+
+  const candleFxTimerRef = useRef<number | null>(null);
+  const crosstalkTimerRef = useRef<number | null>(null);
+
+  // Subscribe to voice playback snapshot
+  useEffect(() => {
+    const unsub = voiceEngine.subscribe(setVoiceSnap);
+    return () => {
+      unsub();
+      voiceEngine.stop();
+      soundEngine.stopBgm();
+      if (candleFxTimerRef.current !== null) clearTimeout(candleFxTimerRef.current);
+      if (crosstalkTimerRef.current !== null) clearTimeout(crosstalkTimerRef.current);
+    };
+  }, []);
 
   // Hydrate daily challenge + saved session on mount
   useEffect(() => {
@@ -89,9 +132,10 @@ export const App: React.FC = () => {
       if (!alive) return;
       setInitData(data);
       setCommentPosted(Boolean(data.todaySubmission?.commentPosted));
+      setSelectedCaseId(data.dailyCaseId);
       const caseDef = getCaseById(data.dailyCaseId);
+      setMobileTab(caseDef.npcs[0].id);
 
-      // If opened via ?view=expanded in Devvit expanded modal, enter the dossier directly
       const params =
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const expanded = params?.get('view') === 'expanded';
@@ -102,7 +146,6 @@ export const App: React.FC = () => {
           restored.phase = 'opening';
         }
         setState(restored);
-        setDraftChoices(restored.verdictChoices);
       } else {
         setState(
           createInitialGameState(caseDef, {
@@ -117,103 +160,236 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Close meter tooltips on outside click
+  useEffect(() => {
+    if (!openMeterTip) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.('.meter-help-wrap')) {
+        setOpenMeterTip(null);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [openMeterTip]);
+
   // Persist session progress whenever gameplay changes
   const saveProgress = useCallback(
     (nextState: GameState) => {
-      if (!initData) return;
-      if (nextState.phase === 'splash') return;
+      if (!initData || nextState.phase === 'splash') return;
       const snapshot = serializeSessionSnapshot(nextState, initData.dayId);
       void persistSessionState({ dayId: initData.dayId, snapshot });
     },
     [initData]
   );
 
-  // Manage BGM cues across phases
+  // Manage BGM cues & phase transitions
   useEffect(() => {
-    if (muted) return;
-    if (state.phase === 'opening' || state.phase === 'briefing') {
-      soundEngine.playCue('opening', state.caseDef.bgmTheme);
-    } else if (state.phase === 'playing' || state.phase === 'verdict') {
-      soundEngine.playCue('play', state.caseDef.bgmTheme);
-    } else if (state.phase === 'ended') {
-      soundEngine.playCue('ending', state.caseDef.bgmTheme);
+    window.scrollTo({ top: 0 });
+    const theme = state.caseDef.bgmTheme;
+    if (!musicMuted) {
+      if (state.phase === 'opening') {
+        soundEngine.playCue('opening', theme);
+      } else if (
+        state.phase === 'briefing' ||
+        state.phase === 'playing' ||
+        state.phase === 'verdict'
+      ) {
+        soundEngine.playCue('play', theme);
+      } else if (state.phase === 'ended') {
+        soundEngine.playCue('ending', theme);
+      }
     }
-  }, [state.phase, state.caseDef.bgmTheme, muted]);
+    if (
+      state.phase === 'playing' &&
+      state.turn === 0 &&
+      shouldAutoOpenTour(state.caseDef.id, readTourDone())
+    ) {
+      setTourOpen(true);
+    }
+    if (state.phase !== 'playing') {
+      setTourOpen(false);
+    }
+    if (state.phase === 'splash' || state.phase === 'briefing' || state.phase === 'verdict') {
+      voiceEngine.stop();
+    }
+  }, [state.phase, state.turn, state.caseDef.id, state.caseDef.bgmTheme, musicMuted]);
 
-  const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    soundEngine.setMuted(next);
-    if (next) soundEngine.stopVoice();
+  const toggleMusic = () => {
+    setMusicMuted((prev) => {
+      const next = !prev;
+      soundEngine.setMuted(next);
+      return next;
+    });
   };
 
-  const handleOpenDossier = async (
-    event: React.MouseEvent<HTMLButtonElement>,
-    caseId?: string,
+  const toggleVoice = () => {
+    voiceEngine.setEnabled(!voiceSnap.enabled);
+  };
+
+  const dailyCase = useMemo(
+    () => getCaseById(initData?.dailyCaseId ?? 'ides-of-march'),
+    [initData?.dailyCaseId]
+  );
+  const selectedCase = useMemo(() => getCaseById(selectedCaseId), [selectedCaseId]);
+
+  const handleSelectShelfCase = (caseId: string) => {
+    const c = getCaseById(caseId);
+    setSelectedCaseId(c.id);
+    setMobileTab(c.npcs[0].id);
+  };
+
+  const startDossier = async (
+    event: React.MouseEvent<HTMLButtonElement> | null,
+    caseId: string,
     restart = false
   ) => {
     soundEngine.unlock();
+    voiceEngine.unlock();
     soundEngine.playPageTurn();
-    const expanded = await tryRequestExpandedMode(event.nativeEvent);
-    if (expanded) return;
+    if (event) {
+      const expanded = await tryRequestExpandedMode(event.nativeEvent);
+      if (expanded) return;
+    }
 
-    const targetId = caseId ?? initData?.dailyCaseId ?? 'ides-of-march';
-    const caseDef = getCaseById(targetId);
+    const caseDef = getCaseById(caseId);
+    setSelectedCaseId(caseDef.id);
+    setMobileTab(caseDef.npcs[0].id);
+    setHintSeen(false);
+    setStuckHintState(null);
+    setCandleFx(null);
+    setCrosstalk(null);
 
-    if (!restart && initData?.savedSession && initData.savedSession.caseId === targetId) {
+    if (
+      !restart &&
+      initData?.savedSession &&
+      initData.savedSession.caseId === caseDef.id &&
+      initData.savedSession.phase !== 'splash' &&
+      initData.savedSession.phase !== 'ended'
+    ) {
       const restored = hydrateGameState(caseDef, initData.savedSession);
-      if (restored.phase === 'splash') restored.phase = 'playing';
+      if (!musicMuted) soundEngine.playCue('play', caseDef.bgmTheme);
       setState(restored);
-      setDraftChoices(restored.verdictChoices);
-      setViewTab('daily');
       return;
     }
 
     const fresh = createInitialGameState(caseDef, {
-      masterVariant: targetId === initData?.dailyCaseId ? initData.masterVariant : false,
+      masterVariant: caseId === initData?.dailyCaseId ? initData.masterVariant : false,
       initialPhase: 'opening',
     });
-    setOpeningIdx(0);
-    setDraftChoices({});
+    if (!musicMuted) soundEngine.playCue('opening', caseDef.bgmTheme);
     setState(fresh);
-    setViewTab('daily');
     saveProgress(fresh);
   };
 
-  const enterPlayingPhase = (nextBase?: GameState) => {
-    soundEngine.playPageTurn();
+  const finishOpening = useCallback(() => {
     setState((prev) => {
-      const target = nextBase ?? prev;
-      const next: GameState = { ...target, phase: 'playing', cutscene: null };
+      if (prev.phase !== 'opening') return prev;
+      const next: GameState = { ...prev, phase: 'briefing' };
       saveProgress(next);
       return next;
     });
-    if (shouldAutoOpenTour(state.caseDef.id, tourDone)) {
-      setShowTour(true);
-    }
+  }, [saveProgress]);
+
+  const enterPlayingPhase = () => {
+    soundEngine.unlock();
+    voiceEngine.unlock();
+    soundEngine.playPageTurn();
+    setState((prev) => {
+      const next: GameState = { ...prev, phase: 'playing', cutscene: null };
+      saveProgress(next);
+      return next;
+    });
   };
 
-  const handleCompleteTour = (applyStarter = false) => {
-    setShowTour(false);
-    setTourDone(true);
-    try {
-      window.localStorage.setItem(TOUR_DONE_KEY, '1');
-    } catch {
-      // Ignore
-    }
-    if (applyStarter && state.caseDef.starterPair) {
-      soundEngine.playQuill();
-      setState((prev) => ({ ...prev, selectedIds: [...(prev.caseDef.starterPair ?? [])] }));
-    }
+  const goHome = () => {
+    voiceEngine.stop();
+    soundEngine.stopBgm();
+    setNotesOpen(false);
+    setTourOpen(false);
+    setSourcesCaseId(null);
+    setStuckHintState(null);
+    setCandleFx(null);
+    setCrosstalk(null);
+    setState((prev) => ({ ...prev, phase: 'splash', cutscene: null }));
   };
 
-  const handleToggleSelect = (id: string, isLocked?: boolean) => {
-    if (isLocked) {
+  const handleRestartCase = () => {
+    voiceEngine.stop();
+    const caseDef = state.caseDef;
+    setMobileTab(caseDef.npcs[0].id);
+    setHintSeen(false);
+    setStuckHintState(null);
+    setCandleFx(null);
+    setCrosstalk(null);
+    setCommentNotice(null);
+    const fresh = createInitialGameState(caseDef, {
+      masterVariant: caseDef.id === initData?.dailyCaseId ? initData.masterVariant : false,
+      initialPhase: 'playing',
+    });
+    setState(fresh);
+    saveProgress(fresh);
+  };
+
+  // --- Voice playback helpers for Testimony Slips & Sealed Relics (Nodes 2 & 3) ---
+  const speakSlip = useCallback(
+    (slip: TestimonySlip, targetState: GameState = state) => {
+      if (slip.locked) return;
+      const idKey = resolveSlipVoiceKey(targetState, slip);
+      if (!idKey) return;
+      const npc = targetState.npcs.find((n) => n.id === slip.npcId);
+      voiceEngine.unlock();
+      void voiceEngine.speak({
+        id: `slip-${slip.id}-v${slip.version}`,
+        idKey,
+        npcId: slip.npcId,
+        text: slip.currentText,
+        mood: npc?.mood,
+      });
+    },
+    [state]
+  );
+
+  const speakEvidence = useCallback(
+    (evId: string, targetState: GameState = state) => {
+      const ev = targetState.caseDef.evidences.find((e) => e.id === evId);
+      if (!ev) return;
+      const idKey = resolveEvidenceVoiceKey(targetState.caseDef.id, ev.id);
+      voiceEngine.unlock();
+      void voiceEngine.speak({
+        id: `ev-${ev.id}`,
+        idKey,
+        npcId: 'narrator',
+        text: `${ev.title}. ${ev.detail}`,
+      });
+    },
+    [state]
+  );
+
+  const speakCardById = useCallback(
+    (id: string, targetState: GameState = state) => {
+      const slip = targetState.slips.find((s) => s.id === id);
+      if (slip && !slip.locked) {
+        speakSlip(slip, targetState);
+        return;
+      }
+      speakEvidence(id, targetState);
+    },
+    [state, speakSlip, speakEvidence]
+  );
+
+  const handlePickCard = (id: string, locked?: boolean, silentVoice = false) => {
+    setState((s) => ({ ...s, focusedCardId: id }));
+    if (locked) {
       soundEngine.playWaxSeal();
       return;
     }
+    const alreadySelected = state.selectedIds.includes(id);
     soundEngine.unlock();
+    voiceEngine.unlock();
     soundEngine.playQuill();
+    if (!silentVoice && !alreadySelected) {
+      speakCardById(id);
+    }
     setState((prev) => {
       if (prev.selectedIds.includes(id)) {
         return { ...prev, selectedIds: prev.selectedIds.filter((x) => x !== id) };
@@ -224,76 +400,136 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleCloseTour = (applyStarterDemo: boolean) => {
+    if (isOnboardingAvailable(state.caseDef.id)) {
+      markTourDone();
+    }
+    setTourOpen(false);
+    setMobileTab(state.caseDef.npcs[0].id);
+    if (applyStarterDemo && isOnboardingAvailable(state.caseDef.id) && state.caseDef.starterPair) {
+      const pair = state.caseDef.starterPair;
+      voiceEngine.unlock();
+      soundEngine.playQuill();
+      setHintSeen(true);
+      setState((prev) => ({
+        ...prev,
+        selectedIds: [pair[0], pair[1]],
+        focusedCardId: pair[1],
+      }));
+      speakCardById(pair[1]);
+    }
+  };
+
   const handleConfront = () => {
     if (state.selectedIds.length !== 2 || state.candles <= 0) return;
     soundEngine.unlock();
+    voiceEngine.unlock();
     const [a, b] = state.selectedIds;
-    const proposal = buildDeterministicProposal(state, a, b);
-    const next = applyClash(state, a, b, proposal);
-    const cost = state.candles - next.candles;
+    const before = state;
+    const proposal = buildDeterministicProposal(before, a, b);
+    const next = applyClash(before, a, b, proposal);
     const cut = next.cutscene;
+    const hit = cut?.outcome === 'hit' || cut?.outcome === 'bluff';
 
-    soundEngine.playGavel(cut?.outcome === 'hit');
-    soundEngine.playCandleBurn(cost, next.candles, Boolean(cut?.piercedBluff));
-    if (cut?.unlockedSecretNpcId) {
-      setTimeout(() => soundEngine.playUnlock(), 220);
+    soundEngine.playGavel(hit);
+
+    const candleCost = Math.max(0, before.candles - next.candles);
+    const piercedBluff = Boolean(cut?.piercedBluff);
+    if (candleCost > 0 || piercedBluff) {
+      const beforeWatch = getWatchInfo(
+        before.candles,
+        before.maxCandles,
+        before.caseDef.difficultyTier
+      );
+      const nextWatch = getWatchInfo(
+        next.candles,
+        next.maxCandles,
+        next.caseDef.difficultyTier
+      );
+      const extinguishedIndices: number[] = [];
+      for (let idx = next.candles; idx < before.candles; idx++) {
+        extinguishedIndices.push(idx);
+      }
+      const isMiss = cut?.outcome === 'miss';
+      const kind: 'burn' | 'miss' | 'free' =
+        piercedBluff && candleCost === 0
+          ? 'free'
+          : isMiss || candleCost >= 2
+            ? 'miss'
+            : 'burn';
+      const label =
+        kind === 'free'
+          ? 'Excuse Pierced · 0 Tapers'
+          : kind === 'miss'
+            ? candleCost >= 2
+              ? `Misstep · -${candleCost} Tapers`
+              : `Misstep · -${candleCost} Taper`
+            : `-${candleCost} Taper`;
+      const milestone =
+        nextWatch.watchIndex > beforeWatch.watchIndex && nextWatch.milestoneBanner
+          ? nextWatch.milestoneBanner
+          : undefined;
+      setCandleFx((prev) => ({
+        seq: (prev?.seq ?? 0) + 1,
+        kind,
+        label,
+        extinguishedIndices,
+        milestone,
+      }));
+      if (candleFxTimerRef.current !== null) clearTimeout(candleFxTimerRef.current);
+      candleFxTimerRef.current = window.setTimeout(
+        () => setCandleFx(null),
+        milestone ? 4200 : 2600
+      );
+      setTimeout(() => soundEngine.playCandleBurn(candleCost, next.candles, piercedBluff), 160);
     }
 
-    // Play static recorded voice clip if available (silently skipped if unrecorded)
-    const voiceKey =
-      cut?.ruleId && cut.outcome === 'hit'
-        ? `${next.caseDef.id}:rule:${cut.ruleId}`
-        : cut?.ruleId && cut.outcome === 'bluff'
-          ? `${next.caseDef.id}:bluff:${cut.ruleId}`
-          : cut?.speakerNpcId && cut.outcome === 'miss'
-            ? `${next.caseDef.id}:miss:${cut.speakerNpcId}`
-            : null;
-    if (voiceKey && STATIC_CUTSCENE_VOICE_MAP[voiceKey]) {
-      void soundEngine.playStaticVoice(STATIC_CUTSCENE_VOICE_MAP[voiceKey]);
+    if (cut?.unlockedSecretNpcId || cut?.confessedNpcId) {
+      setTimeout(() => soundEngine.playUnlock(), 420);
     }
 
-    const crosstalk = buildCrosstalk(next, cut);
-    if (crosstalk) {
-      setTimeout(() => soundEngine.playInterject(crosstalk.tone), 360);
+    const ct = buildCrosstalk(next, cut);
+    if (ct) {
+      setCrosstalk((prev) => ({ ...ct, seq: (prev?.seq ?? 0) + 1 }));
+      setTimeout(() => soundEngine.playInterject(ct.tone), 300);
+      if (crosstalkTimerRef.current !== null) clearTimeout(crosstalkTimerRef.current);
+      crosstalkTimerRef.current = window.setTimeout(() => setCrosstalk(null), 9000);
+    } else {
+      setCrosstalk(null);
     }
 
-    setHintExpandedRuleId(null);
+    const changed = next.slips
+      .filter((s, i) => s.version !== before.slips[i].version)
+      .map((s) => s.id);
+    setFlipIds(changed);
+    setHintSeen(true);
+    setStuckHintState(null);
     setState(next);
     saveProgress(next);
   };
 
-  const handleOpenVerdictDesk = () => {
-    soundEngine.playPageTurn();
-    const initialDraft: Record<string, string> = {};
-    for (const f of state.caseDef.facts) {
-      if (draftChoices[f.id]) {
-        initialDraft[f.id] = draftChoices[f.id];
-      } else {
-        const truth = f.versions.find((v) => v.isTruth);
-        const official = f.versions.find((v) => v.isOfficial);
-        if (truth && state.unlockedVersionIds.includes(truth.id)) {
-          initialDraft[f.id] = truth.id;
-        } else if (official) {
-          initialDraft[f.id] = official.id;
-        } else {
-          initialDraft[f.id] = DOUBT;
-        }
-      }
-    }
-    setDraftChoices(initialDraft);
+  const handleCloseCutscene = () => {
+    voiceEngine.stop();
     setState((prev) => {
-      const next: GameState = { ...prev, phase: 'verdict', cutscene: null };
+      const next: GameState = {
+        ...prev,
+        cutscene: null,
+        phase: prev.candles <= 0 ? 'verdict' : prev.phase,
+      };
       saveProgress(next);
       return next;
     });
+    setTimeout(() => setFlipIds([]), 900);
   };
 
-  const handleSealVerdict = async () => {
+  const handleSealVerdict = async (choices: Record<string, string>) => {
     if (submittingVerdict) return;
     setSubmittingVerdict(true);
+    soundEngine.unlock();
+    voiceEngine.unlock();
     soundEngine.playWaxSeal();
 
-    const ended = resolveVerdict(state, draftChoices);
+    const ended = resolveVerdict(state, choices);
     setState(ended);
     saveProgress(ended);
 
@@ -310,7 +546,7 @@ export const App: React.FC = () => {
           candlesLeft: ended.candles,
           turns: ended.turn,
           score: computeTrialScore(ended),
-          verdictChoices: draftChoices,
+          verdictChoices: choices,
         });
         setInitData((prev) =>
           prev
@@ -351,1011 +587,1123 @@ export const App: React.FC = () => {
         caseId: state.caseDef.id,
         commentText: shareCardText,
       });
-      if (res.ok) {
-        setCommentPosted(true);
-      }
+      if (res.ok) setCommentPosted(true);
       setCommentNotice(res.message);
     } finally {
       setPostingComment(false);
     }
   };
 
-  const activeHint = useMemo(() => getChroniclerHint(state), [state]);
-  const activeCrosstalk = useMemo(
-    () => buildCrosstalk(state, state.cutscene),
+  // --- Reader entries (last 2 selected cards or hover preview) ---
+  type ReaderEntry =
+    | {
+        id: string;
+        label: string;
+        speechId: string;
+        idKey: string | null;
+        locked: boolean;
+        slip: TestimonySlip;
+        ev?: undefined;
+      }
+    | {
+        id: string;
+        label: string;
+        speechId: string;
+        idKey: string;
+        locked: false;
+        ev: GameState['caseDef']['evidences'][number];
+        slip?: undefined;
+      };
+
+  const resolveReaderEntry = useCallback(
+    (id: string): ReaderEntry | null => {
+      const slip = state.slips.find((s) => s.id === id);
+      if (slip) {
+        return {
+          id: slip.id,
+          label: getCardLabel(state, id),
+          speechId: `slip-${slip.id}-v${slip.version}`,
+          idKey: resolveSlipVoiceKey(state, slip),
+          locked: Boolean(slip.locked),
+          slip,
+        };
+      }
+      const ev = state.caseDef.evidences.find((e) => e.id === id);
+      if (ev) {
+        return {
+          id: ev.id,
+          label: `Relic · ${ev.title}`,
+          speechId: `ev-${ev.id}`,
+          idKey: resolveEvidenceVoiceKey(state.caseDef.id, ev.id),
+          locked: false,
+          ev,
+        };
+      }
+      return null;
+    },
     [state]
   );
 
-  const archiveEntries = useMemo(() => {
-    const filtered = SEASON_ONE_CATALOG.filter((c) => c.category === activeBook);
-    return sortCategoryCases(filtered);
-  }, [activeBook]);
+  const readerEntries = useMemo(() => {
+    if (state.selectedIds.length > 0) {
+      return state.selectedIds
+        .slice(-2)
+        .map((id) => resolveReaderEntry(id))
+        .filter((x): x is ReaderEntry => x !== null);
+    }
+    if (state.focusedCardId) {
+      const one = resolveReaderEntry(state.focusedCardId);
+      return one ? [one] : [];
+    }
+    return [];
+  }, [state.selectedIds, state.focusedCardId, resolveReaderEntry]);
 
-  const dailyCase = getCaseById(initData?.dailyCaseId ?? 'ides-of-march');
-  const tierMeta = getDifficultyMeta(state.caseDef.difficultyTier);
-  const provenCount = state.caseDef.facts.filter(
-    (f) => factStatus(state, f.id) === 'proven'
-  ).length;
+  const activeHint = useMemo(() => getChroniclerHint(state), [state]);
+  const tierRules = getRulesForTier(state.caseDef.difficultyTier);
+  const diffMeta = getDifficultyMeta(state.caseDef.difficultyTier);
+  const watchInfo = getWatchInfo(state.candles, state.maxCandles, state.caseDef.difficultyTier);
+  const lowCandleUrgent = state.phase === 'playing' && watchInfo.urgent && state.candles > 0;
+  const provenCount = state.caseDef.facts.filter((f) => factStatus(state, f.id) === 'proven').length;
+  const preview =
+    state.selectedIds.length === 2
+      ? previewClash(state, state.selectedIds[0], state.selectedIds[1])
+      : null;
+  const inGame = ['briefing', 'playing', 'verdict', 'ended'].includes(state.phase);
+  const glossary = state.caseDef.glossary;
+  const backdropUrl = getCaseCoverArt(state.caseDef.id);
+  const categoryLabel =
+    CASE_CATEGORIES.find((c) => c.id === state.caseDef.category)?.label ?? 'Chronicle';
 
-  return (
-    <div className="dec-app">
-      <WeatherOverlay theme={state.caseDef.weatherTheme} dense={state.phase === 'splash'} />
+  const renderMeters = (n: WitnessState) => {
+    const crackKey = `${n.id}:crack`;
+    const guardKey = `${n.id}:guard`;
+    const crackTip = `How badly testimony has fractured. Reaching ${tierRules.confessAt} breaks composure into full confession.`;
+    const guardTip = tierRules.allowBluff
+      ? `Witness composure. False probes raise it; at ${tierRules.lockAt} they refuse to answer. High composure also lets seasoned witnesses deflect with smooth excuses; dropping to ${tierRules.secretUnlockAt} forces them to yield a sealed deposition.`
+      : `Witness composure. False probes raise it slightly; at ${tierRules.lockAt} they refuse to answer. Counter-accusations drop composure sharply; at ${tierRules.secretUnlockAt} or below they yield a sealed deposition.`;
 
-      {/* Top Navigation & Community Header */}
-      <header className="dec-topbar">
-        <div className="dec-brand" onClick={() => { setViewTab('daily'); setState((p) => ({ ...p, phase: 'splash', cutscene: null })); }}>
-          <WaxSealCrest label="X" size={34} />
-          <div>
-            <span className="dec-brand-title">DECAMERON</span>
-            <span className="dec-brand-sub">Daily Historical Trials</span>
+    return (
+      <div className="meters">
+        <div className="meter">
+          <span className={`meter-help-wrap ${openMeterTip === crackKey ? 'open' : ''}`}>
+            <span>Cracks</span>
+            <button
+              type="button"
+              className="meter-q"
+              aria-label="Cracks explanation"
+              aria-expanded={openMeterTip === crackKey}
+              title={`Cracks: ${crackTip}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenMeterTip((cur) => (cur === crackKey ? null : crackKey));
+              }}
+            >
+              ?
+            </button>
+            <div className="meter-pop" role="tooltip">
+              <b>Cracks</b>
+              <span>{crackTip}</span>
+            </div>
+          </span>
+          <div className="bar crack">
+            <i style={{ width: `${n.crack}%` }} />
+            <b style={{ left: `${tierRules.confessAt}%` }} />
+          </div>
+          <em>{n.crack}</em>
+        </div>
+        <div className="meter">
+          <span className={`meter-help-wrap ${openMeterTip === guardKey ? 'open' : ''}`}>
+            <span>Guard</span>
+            <button
+              type="button"
+              className="meter-q"
+              aria-label="Composure explanation"
+              aria-expanded={openMeterTip === guardKey}
+              title={`Guard: ${guardTip}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenMeterTip((cur) => (cur === guardKey ? null : guardKey));
+              }}
+            >
+              ?
+            </button>
+            <div className="meter-pop" role="tooltip">
+              <b>Composure (Guard)</b>
+              <span>{guardTip}</span>
+            </div>
+          </span>
+          <div className="bar guard">
+            <i style={{ width: `${n.guard}%` }} />
+            <b style={{ left: `${tierRules.lockAt}%` }} />
+          </div>
+          <em>{n.guard}</em>
+        </div>
+      </div>
+    );
+  };
+
+  const renderWitnessSeat = (n: WitnessState, idx: number, mobileOnlyClass = '') => {
+    const isActiveSpeaker = state.log.at(-1)?.speakerNpcId === n.id;
+    return (
+      <div
+        key={n.id}
+        className={`npc witness-seat mood-${n.mood} ${isActiveSpeaker ? 'active' : ''} ${
+          n.confessed ? 'confessed' : ''
+        } ${mobileOnlyClass}`}
+        data-tour={idx === 0 ? 'npc-status' : undefined}
+      >
+        <div className="witness-seat-top">
+          <Portrait
+            caseId={state.caseDef.id}
+            witnessId={n.id}
+            mood={n.mood}
+            name={n.name}
+            size="md"
+          />
+          <div className="npc-info">
+            <div className="npc-name">
+              <strong>{n.name}</strong>
+              {n.confessed ? (
+                <span className="confess-seal">Confessed</span>
+              ) : (
+                <span className={`mood-tag ${n.mood}`}>{MOOD_LABELS[n.mood]}</span>
+              )}
+            </div>
+            <div className="npc-title">{n.title}</div>
+            {renderMeters(n)}
           </div>
         </div>
+        {crosstalk && crosstalk.npcId === n.id && !state.cutscene && (
+          <div key={crosstalk.seq} className={`npc-interject-bubble tone-${crosstalk.tone}`}>
+            “{crosstalk.line}”
+          </div>
+        )}
+      </div>
+    );
+  };
 
-        <nav className="dec-nav-switch" aria-label="Primary Views">
-          <button
-            type="button"
-            className={viewTab === 'daily' ? 'is-active' : ''}
-            onClick={() => setViewTab('daily')}
-          >
-            Daily Trial
-          </button>
-          <button
-            type="button"
-            className={viewTab === 'archive' ? 'is-active' : ''}
-            onClick={() => setViewTab('archive')}
-          >
-            Archive
-          </button>
-        </nav>
+  const renderSlipCard = (slip: TestimonySlip) => {
+    const slot = state.caseDef.timeSlots[slip.timeIndex];
+    const sel = state.selectedIds.includes(slip.id);
+    const speechId = `slip-${slip.id}-v${slip.version}`;
+    const activeVoice = voiceSnap.speakingId === speechId;
+    const idKey = resolveSlipVoiceKey(state, slip);
+    const hasVoice = Boolean(
+      !slip.locked &&
+        idKey &&
+        voiceEngine.resolveStaticUrl({
+          idKey,
+          npcId: slip.npcId,
+          text: slip.currentText,
+        })
+    );
+    const isRevisedTrue = slip.version > 1 && !slip.bluffed && !slip.locked;
 
-        <div className="dec-topbar-right">
-          <span className="dec-streak-pill" title="Daily Consecutive Streak">
-            🔥 {initData?.profile.streak ?? 0}
-          </span>
-          <FlairBadge flair={initData?.profile.flair ?? 'Novice Scribe'} />
-          <button
-            type="button"
-            className="dec-tool-btn"
-            onClick={() => setShowSources(true)}
-            title="Primary Historical Chronicles"
-          >
-            Sources
-          </button>
-          <button
-            type="button"
-            className="dec-tool-btn"
-            onClick={toggleMute}
-            title={muted ? 'Unmute Court Audio' : 'Mute Court Audio'}
-          >
-            {muted ? 'Muted' : 'Audio'}
-          </button>
+    return (
+      <div
+        key={slip.id}
+        role="button"
+        tabIndex={0}
+        aria-pressed={sel}
+        className={`slip ${sel ? 'sel' : ''} ${isRevisedTrue ? 'revised' : ''} ${
+          slip.bluffed ? 'bluffed' : ''
+        } ${slip.locked ? 'locked' : ''} ${flipIds.includes(slip.id) ? 'flip' : ''} ${
+          activeVoice ? 'speaking' : ''
+        }`}
+        onClick={() => handlePickCard(slip.id, slip.locked)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            handlePickCard(slip.id, slip.locked);
+          }
+        }}
+        onMouseEnter={() => setState((s) => ({ ...s, focusedCardId: slip.id }))}
+      >
+        <div className="slip-shade" />
+        <div className="slip-top">
+          <span className="slip-time">{slot?.label}</span>
+          <div className="slip-top-right">
+            {slip.locked ? (
+              <span className="slip-lock-pill">Wax-Sealed</span>
+            ) : isRevisedTrue ? (
+              <span className="slip-rev-pill">v{slip.version}</span>
+            ) : slip.bluffed ? (
+              <span className="slip-bluff-pill">Amended</span>
+            ) : (
+              <span className="slip-loc">{slip.location}</span>
+            )}
+            {voiceSnap.enabled && hasVoice && (
+              <button
+                type="button"
+                className={`slip-voice-btn ${activeVoice ? 'on' : ''}`}
+                title={activeVoice ? 'Stop voice' : 'Listen to sworn statement'}
+                aria-label={activeVoice ? 'Stop voice' : 'Listen to sworn statement'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (activeVoice) voiceEngine.stop();
+                  else speakSlip(slip);
+                }}
+              >
+                <span className="voice-wave" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </button>
+            )}
+          </div>
         </div>
+        <div className="slip-body">
+          {slip.history.length > 0 && <s>{slip.history[slip.history.length - 1]}</s>}
+          <strong>{slip.summary}</strong>
+        </div>
+        <p className="slip-snippet">
+          {slip.locked ? slip.unlockHint : slip.currentText}
+        </p>
+        {sel && <span className="slip-badge">{state.selectedIds.indexOf(slip.id) + 1}</span>}
+      </div>
+    );
+  };
+
+  const notesPanel = (
+    <aside className={`notes ${notesOpen ? 'open' : ''}`} data-tour="notes">
+      <header>
+        <h3>Chronicler’s Ledger</h3>
+        <span>
+          Verified {provenCount}/{state.caseDef.facts.length}
+        </span>
+        <button
+          type="button"
+          className="btn-ghost sm mobile-only"
+          onClick={() => setNotesOpen(false)}
+        >
+          Close
+        </button>
       </header>
-
-      <main className="dec-main">
-        {/* ARCHIVE VIEW — Four Books of the Decameron */}
-        {viewTab === 'archive' && (
-          <section className="dec-archive-view">
-            <div className="dec-section-head">
-              <p className="dec-kicker">The Four Books of the Decameron</p>
-              <h1>Historical Trial Archive</h1>
-              <p className="dec-lead">
-                Explore real historical trials organized across four equal books—arranged from novice inquiries to iron-quill conspiracies.
-              </p>
-            </div>
-
-            <div className="dec-book-tabs" role="tablist">
-              {CASE_CATEGORIES.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeBook === cat.id}
-                  className={`dec-book-tab ${activeBook === cat.id ? 'is-active' : ''}`}
-                  onClick={() => setActiveBook(cat.id)}
-                >
-                  <span className="dec-book-roman">{cat.emblem}</span>
-                  <span>{cat.label}</span>
-                </button>
+      <ol className="facts">
+        {state.caseDef.facts.map((f, i) => {
+          const st = factStatus(state, f.id);
+          const versions = f.versions.filter((v) => state.unlockedVersionIds.includes(v.id));
+          return (
+            <li key={f.id} className={`fact st-${st}`}>
+              <div className="fact-q">
+                <span>{ROMAN_NUM[i] ?? String(i + 1)}</span>
+                {f.question}
+              </div>
+              <ul>
+                {versions.map((v) => (
+                  <li key={v.id} className={v.isTruth ? 'truth' : ''}>
+                    {v.isTruth ? '✔ ' : '· '}
+                    {v.text}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          );
+        })}
+      </ol>
+      {state.notes.length > 0 && (
+        <div className="clues">
+          <h4>Margin Notes</h4>
+          <ul>
+            {state.notes
+              .slice()
+              .reverse()
+              .map((n, i) => (
+                <li key={i}>{n}</li>
               ))}
-            </div>
+          </ul>
+        </div>
+      )}
+    </aside>
+  );
 
-            <p className="dec-book-desc">
-              {CASE_CATEGORIES.find((c) => c.id === activeBook)?.desc}
-            </p>
+  const hintStage =
+    activeHint && stuckHintState?.ruleId === activeHint.ruleId ? stuckHintState.stage : 0;
 
-            <div className="dec-archive-grid">
-              {archiveEntries.map((entry) => {
-                const entryTier = getDifficultyMeta(entry.difficultyTier);
-                const solved = initData?.profile.solvedCaseIds.includes(entry.id);
-                const coverUrl = getCaseCoverArt(entry.id);
+  return (
+    <div className={`app phase-${state.phase} ${lowCandleUrgent ? 'low-candle' : ''}`}>
+      {inGame && backdropUrl && (
+        <div
+          className="app-backdrop"
+          style={{ backgroundImage: `url(${backdropUrl})` }}
+          aria-hidden="true"
+        />
+      )}
+      {inGame && <WeatherOverlay theme={state.caseDef.weatherTheme} />}
+      {lowCandleUrgent && <div className="low-candle-vignette" aria-hidden="true" />}
+
+      {/* HOME COVER SHELF */}
+      {state.phase === 'splash' && (
+        <HomeCover
+          selectedCase={selectedCase}
+          dailyCase={dailyCase}
+          initData={initData}
+          musicMuted={musicMuted}
+          voiceEnabled={voiceSnap.enabled}
+          onSelectCase={handleSelectShelfCase}
+          onBeginDaily={(e, restart) => void startDossier(e, dailyCase.id, Boolean(restart))}
+          onStartCase={(e, cid) => void startDossier(e, cid, true)}
+          onOpenSources={(cid) => setSourcesCaseId(cid)}
+          onToggleMusic={toggleMusic}
+          onToggleVoice={toggleVoice}
+        />
+      )}
+
+      {/* OPENING CINEMATIC (3 SHOTS + AUTO NARRATION) */}
+      {state.phase === 'opening' && (
+        <OpeningCinematic caseDef={state.caseDef} onDone={finishOpening} />
+      )}
+
+      {/* IN-GAME TOPBAR */}
+      {inGame && (
+        <header className="topbar">
+          <button type="button" className="brand" onClick={goHome} title="Return to Shelf">
+            <WaxSealCrest label="X" size={34} />
+            <span className="brand-name">
+              DECAMERON
+              <em>
+                {categoryLabel} · {state.caseDef.title} ({state.caseDef.eraLine})
+              </em>
+            </span>
+          </button>
+
+          {state.phase === 'playing' && (
+            <div
+              className={`candles ${watchInfo.urgent ? 'urgent' : ''} ${
+                candleFx?.kind === 'miss' ? 'shake' : ''
+              }`}
+              data-tour="candles"
+              title={
+                tierRules.missCandleCost > 1
+                  ? `Ten Wax Tapers (${watchInfo.phaseText}): each confrontation burns 1 taper; unrelated probes burn 2; piercing a prior excuse costs 0.`
+                  : `Ten Wax Tapers (${watchInfo.phaseText}): each confrontation burns 1 taper until dawn.`
+              }
+            >
+              {Array.from({ length: state.maxCandles }).map((_, i) => {
+                const isLit = i < state.candles;
+                const isExt = Boolean(candleFx?.extinguishedIndices.includes(i));
                 return (
-                  <article
-                    key={entry.id}
-                    className={`dec-archive-card ${entry.playable ? 'is-playable' : 'is-sealed'}`}
-                  >
-                    <OilPaintingPlate
-                      src={coverUrl}
-                      alt={entry.title}
-                      className="dec-archive-art"
-                      fallbackLabel={`N${entry.nightNumber}`}
-                    >
-                      <span className="dec-archive-art-badge">
-                        {entry.eraTag} · {entry.location}
-                      </span>
-                    </OilPaintingPlate>
-                    <div className="dec-archive-card-top">
-                      <span className="dec-tier-pill">
-                        {entryTier.shortLabel} · {entryTier.title}
-                      </span>
-                      <span className="dec-era-tag">
-                        Night {entry.nightNumber}
-                      </span>
-                    </div>
-                    <h3>{entry.title}</h3>
-                    <div className="dec-archive-card-foot">
-                      {entry.playable ? (
-                        <>
-                          <span className="dec-status-open">
-                            {solved ? 'Chronicle Sealed ✓' : 'Open Dossier'}
-                          </span>
-                          <button
-                            type="button"
-                            className="dec-btn dec-btn-crimson"
-                            onClick={(e) => handleOpenDossier(e, entry.id, true)}
-                          >
-                            {solved ? 'Replay Trial' : 'Open Dossier'}
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <span className="dec-status-locked">Wax-Sealed · Upcoming Night</span>
-                          <span className="dec-night-pill">Season I</span>
-                        </>
-                      )}
-                    </div>
-                  </article>
+                  <i
+                    key={i}
+                    className={`${isLit ? 'lit' : ''} ${isExt ? 'extinguishing' : ''}`}
+                  />
                 );
               })}
+              <b className={`watch-tag ${watchInfo.urgent ? 'urgent' : ''}`}>
+                {watchInfo.label}
+              </b>
+              <span>
+                {state.candles}/{state.maxCandles}
+              </span>
+              {candleFx && (
+                <em
+                  key={candleFx.seq}
+                  className={`candle-delta kind-${candleFx.kind}`}
+                  role="status"
+                >
+                  {candleFx.label}
+                </em>
+              )}
             </div>
-          </section>
-        )}
+          )}
 
-        {/* DAILY VIEW — SPLASH SCREEN */}
-        {viewTab === 'daily' && state.phase === 'splash' && (
-          <section className="dec-splash-card">
-            {getCaseCoverArt(dailyCase.id) ? (
-              <div className="dec-splash-hero-wrap">
-                <OilPaintingPlate
-                  src={getCaseCoverArt(dailyCase.id)}
-                  alt={dailyCase.title}
-                  className="dec-splash-hero"
-                  fallbackLabel="SPQR"
+          <div className="top-tools">
+            <button
+              type="button"
+              className="btn-ghost sm"
+              onClick={() => setSourcesCaseId(state.caseDef.id)}
+            >
+              Sources
+            </button>
+            <button
+              type="button"
+              className={`btn-ghost sm ${voiceSnap.enabled ? 'active-tool' : 'dim-tool'}`}
+              onClick={toggleVoice}
+              title="Toggle witness and narrator voice recordings"
+            >
+              {voiceSnap.enabled ? 'Voice On' : 'Voice Off'}
+            </button>
+            <button
+              type="button"
+              className={`btn-ghost sm ${!musicMuted ? 'active-tool' : 'dim-tool'}`}
+              onClick={toggleMusic}
+              title="Toggle chamber music and courtroom sound effects"
+            >
+              {musicMuted ? 'Music Off' : 'Music On'}
+            </button>
+            {state.phase === 'playing' && isOnboardingAvailable(state.caseDef.id) && (
+              <button
+                type="button"
+                className="btn-ghost sm tour-trigger"
+                onClick={() => {
+                  voiceEngine.stop();
+                  setMobileTab(state.caseDef.npcs[0].id);
+                  setTourOpen(true);
+                }}
+                title="Interactive Chronicler's Guide"
+              >
+                <span className="pc-label">Guide</span>
+                <span className="mob-label">?</span>
+              </button>
+            )}
+            {state.phase === 'playing' && (
+              <button
+                type="button"
+                className={`btn-ghost sm ${
+                  provenCount === state.caseDef.facts.length ? 'active-tool' : ''
+                }`}
+                onClick={() => {
+                  voiceEngine.stop();
+                  soundEngine.playPageTurn();
+                  setState((s) => ({ ...s, phase: 'verdict', cutscene: null }));
+                }}
+              >
+                Verdict
+              </button>
+            )}
+          </div>
+        </header>
+      )}
+
+      {state.phase === 'playing' && candleFx?.milestone && (
+        <div
+          key={`wm-${candleFx.seq}`}
+          className={`watch-banner ${watchInfo.urgent ? 'urgent' : ''}`}
+          role="status"
+        >
+          <span>{watchInfo.label}</span>
+          <strong>{candleFx.milestone}</strong>
+        </div>
+      )}
+
+      {/* CASE BRIEFING */}
+      {state.phase === 'briefing' && (
+        <section className="briefing">
+          <div className="briefing-meta-row">
+            <div className="briefing-role">
+              Your Office · {state.caseDef.chroniclerRole}
+            </div>
+            <span className={`briefing-tier-badge tier-${diffMeta.tier}`} title={diffMeta.desc}>
+              {diffMeta.shortLabel} · {diffMeta.title}
+            </span>
+          </div>
+          <h2>{state.caseDef.mission}</h2>
+          {state.caseDef.briefingSummary && (
+            <div className="briefing-summary-wrap">
+              <p className="briefing-summary">{state.caseDef.briefingSummary}</p>
+            </div>
+          )}
+
+          <div className="briefing-section-title">Sworn Witnesses at the Bench</div>
+          <div className="briefing-cast">
+            {state.npcs.map((n) => (
+              <div className="cast" key={n.id}>
+                <Portrait
+                  caseId={state.caseDef.id}
+                  witnessId={n.id}
+                  mood="calm"
+                  name={n.name}
+                  size="md"
                 />
-                <div className="dec-splash-crest is-floating">
-                  <WaxSealCrest label="SPQR" size={68} />
+                <div className="cast-meta">
+                  <strong>{n.name}</strong>
+                  <span>{n.title}</span>
+                  <p>{n.shortDesc}</p>
                 </div>
               </div>
-            ) : (
-              <div className="dec-splash-crest">
-                <WaxSealCrest label="SPQR" size={78} />
-              </div>
-            )}
-            <p className="dec-kicker">
-              r/{initData?.subredditName ?? 'DecameronDaily'} · Night{' '}
-              {initData?.nightNumber ?? 1} · {initData?.dayId ?? 'Today'}
-            </p>
-            <h1 className="dec-splash-title">{dailyCase.title}</h1>
-            <p className="dec-splash-era">
-              {dailyCase.eraLine} — {dailyCase.locationLine}
-            </p>
-            <p className="dec-splash-summary">{dailyCase.briefingSummary}</p>
+            ))}
+          </div>
 
-            <div className="dec-splash-badges">
-              <span>{getDifficultyMeta(dailyCase.difficultyTier).shortLabel} · {getDifficultyMeta(dailyCase.difficultyTier).title}</span>
-              <span>10 Wax Tapers</span>
-              <span>3 Witnesses · 3 Relics</span>
-              <span>4 Core Doubts</span>
-            </div>
-
-            <div className="dec-splash-actions">
-              <button
-                type="button"
-                className="dec-btn dec-btn-crimson dec-btn-lg"
-                onClick={(e) => handleOpenDossier(e, dailyCase.id, false)}
-              >
-                {initData?.savedSession && initData.savedSession.phase !== 'splash'
-                  ? 'Resume the Dossier'
-                  : 'Open the Dossier'}
-              </button>
-              {initData?.savedSession && (
-                <button
-                  type="button"
-                  className="dec-btn dec-btn-ghost"
-                  onClick={(e) => handleOpenDossier(e, dailyCase.id, true)}
-                >
-                  Begin Fresh Vigil
-                </button>
-              )}
-            </div>
-
-            {initData && (
-              <div className="dec-splash-foot">
-                <span>
-                  Today’s Court: <strong>{initData.stats.totalPlays}</strong> verdicts sealed
-                </span>
-                <span>·</span>
-                <span>
-                  Truth Uncovered:{' '}
-                  <strong>
-                    {Math.round(
-                      (initData.stats.endings.truth / Math.max(1, initData.stats.totalPlays)) *
-                        100
-                    )}
-                    %
-                  </strong>
-                </span>
-                {initData.mode === 'local-preview' && (
-                  <>
-                    <span>·</span>
-                    <span className="dec-preview-tag">Local Parchment Preview</span>
-                  </>
-                )}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* OPENING CINEMATIC (3 SHOTS) */}
-        {viewTab === 'daily' && state.phase === 'opening' && (() => {
-          const openingArt = getOpeningArt(state.caseDef.id, openingIdx);
-          const romanNum = openingIdx === 0 ? 'I' : openingIdx === 1 ? 'II' : 'III';
-          return (
-            <section className="dec-opening-card">
-              <p className="dec-kicker">
-                {state.caseDef.chronicleTitle} · Scene {openingIdx + 1} of{' '}
-                {state.caseDef.openingShots.length}
-              </p>
-              {openingArt ? (
-                <OilPaintingPlate
-                  src={openingArt}
-                  alt={state.caseDef.openingShots[openingIdx]?.caption ?? state.caseDef.title}
-                  className="dec-opening-art-plate"
-                  fallbackLabel={romanNum}
-                >
-                  <div className="dec-opening-art-seal">
-                    <WaxSealCrest label={romanNum} size={46} />
-                  </div>
-                  <p className="dec-opening-art-caption">
-                    {state.caseDef.openingShots[openingIdx]?.caption}
-                  </p>
-                </OilPaintingPlate>
-              ) : (
-                <div className="dec-opening-plate">
-                  <WaxSealCrest label={romanNum} size={64} />
-                  <p className="dec-opening-caption">
-                    {state.caseDef.openingShots[openingIdx]?.caption}
-                  </p>
-                </div>
-              )}
-              <div className="dec-opening-actions">
-                <button
-                  type="button"
-                  className="dec-btn dec-btn-ghost"
-                  onClick={() => enterPlayingPhase()}
-                >
-                  Skip to Desk
-                </button>
-                <button
-                  type="button"
-                  className="dec-btn dec-btn-crimson"
-                  onClick={() => {
-                    soundEngine.playPageTurn();
-                    if (openingIdx < state.caseDef.openingShots.length - 1) {
-                      setOpeningIdx((i) => i + 1);
-                    } else {
-                      setState((prev) => ({ ...prev, phase: 'briefing' }));
-                    }
-                  }}
-                >
-                  {openingIdx < state.caseDef.openingShots.length - 1
-                    ? 'Turn Parchment'
-                    : 'Inspect Briefing'}
-                </button>
-              </div>
-            </section>
-          );
-        })()}
-
-        {/* CASE BRIEFING */}
-        {viewTab === 'daily' && state.phase === 'briefing' && (
-          <section className="dec-briefing-card">
-            <p className="dec-kicker">
-              {state.caseDef.chroniclerRole} · {tierMeta.shortLabel} ({tierMeta.title})
-            </p>
-            <h2>{state.caseDef.title}</h2>
-            <p className="dec-briefing-mission">{state.caseDef.mission}</p>
-
-            <div className="dec-briefing-grid">
-              {state.caseDef.npcs.map((npc) => (
-                <div key={npc.id} className="dec-briefing-witness">
-                  <PortraitMedallion
-                    name={npc.name}
-                    mood="calm"
-                    size={58}
-                    src={getWitnessPortrait(state.caseDef.id, npc.id, 'calm')}
-                  />
-                  <div>
-                    <strong>{npc.name}</strong>
-                    <span className="dec-witness-title">{npc.title}</span>
-                    <p>{npc.shortDesc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {state.caseDef.relatedFigures && state.caseDef.relatedFigures.length > 0 && (
-              <div className="dec-related-strip">
-                <h4>Key Historical Figures</h4>
-                <div className="dec-related-pills">
-                  {state.caseDef.relatedFigures.map((fig) => (
-                    <div key={fig.id} className="dec-related-item">
-                      <strong>{fig.name}</strong> <em>({fig.relationTag})</em> — {fig.bio}
+          {state.caseDef.relatedFigures && state.caseDef.relatedFigures.length > 0 && (
+            <>
+              <div className="briefing-section-title">Key Historical Figures</div>
+              <div className={`briefing-related count-${state.caseDef.relatedFigures.length}`}>
+                {state.caseDef.relatedFigures.map((fig) => (
+                  <div className="rel-card" key={fig.id}>
+                    <div className="rel-meta">
+                      <div className="rel-head">
+                        <strong>{fig.name}</strong>
+                        <em className="rel-tag">{fig.relationTag}</em>
+                      </div>
+                      <span className="rel-title">{fig.title}</span>
+                      <p className="rel-bio">{fig.bio}</p>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}
               </div>
-            )}
+            </>
+          )}
 
-            <div className="dec-briefing-foot">
-              <button
-                type="button"
-                className="dec-btn dec-btn-ghost"
-                onClick={() => setShowSources(true)}
-              >
-                Read Primary Chronicles
-              </button>
-              <button
-                type="button"
-                className="dec-btn dec-btn-crimson dec-btn-lg"
-                onClick={() => enterPlayingPhase()}
-              >
-                Light the Ten Tapers
-              </button>
+          <div className="briefing-rules">
+            <div>
+              <b>Cross-Examination</b>
+              Select two contradicting cards (deposition vs. deposition, or deposition vs.
+              relic) and press Confront. Caught lies force immediate revision.
             </div>
-          </section>
-        )}
+            <div>
+              <b>Wax Tapers</b>
+              {tierRules.missCandleCost > 1
+                ? `${state.maxCandles} tapers until dawn. Each confrontation burns 1; unrelated probes burn 2. Piercing a prior excuse burns 0.`
+                : `${state.maxCandles} tapers until dawn. Every confrontation burns 1 taper with no extra penalty on this first vigil.`}
+            </div>
+            <div>
+              <b>Cracks</b>
+              Measures fractured testimony. Reaching {tierRules.confessAt} breaks a witness into
+              full confession.
+            </div>
+            <div>
+              <b>Composure (Guard)</b>
+              Rises on false probes; at {tierRules.lockAt} the witness locks silent. Counter-accusations
+              drop composure sharply—at {tierRules.secretUnlockAt} or below they yield a sealed deposition.
+            </div>
+          </div>
 
-        {/* PLAYING PHASE — FULL INVESTIGATION TABLE */}
-        {viewTab === 'daily' && state.phase === 'playing' && (
-          <div className="dec-desk">
-            <WaxTapersBar
-              candles={state.candles}
-              maxCandles={state.maxCandles}
-              tier={state.caseDef.difficultyTier}
-              masterVariant={state.masterVariant}
-            />
+          <div className="briefing-foot">
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setSourcesCaseId(state.caseDef.id)}
+            >
+              Read Primary Chronicles
+            </button>
+            <button type="button" className="btn-primary btn-lg" onClick={enterPlayingPhase}>
+              Light the Ten Tapers
+            </button>
+          </div>
+        </section>
+      )}
 
-            {/* Core Doubts Tracker + Notes/Guide controls */}
-            <section className="dec-doubts-bar">
-              <div className="dec-doubts-head">
-                <span className="dec-doubts-title">
-                  Core Doubts Proven: <strong>{provenCount}/{state.caseDef.facts.length}</strong>
-                </span>
-                <div className="dec-doubts-tools">
-                  {isOnboardingAvailable(state.caseDef.id) && (
-                    <button
-                      type="button"
-                      className="dec-mini-btn"
-                      onClick={() => setShowTour(true)}
-                    >
-                      Primer
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="dec-mini-btn"
-                    onClick={() => setShowNotesDrawer((v) => !v)}
-                  >
-                    Ledger Notes ({state.notes.length})
-                  </button>
-                </div>
-              </div>
-
-              <div className="dec-doubts-pills">
-                {state.caseDef.facts.map((f, idx) => {
-                  const status = factStatus(state, f.id);
-                  return (
-                    <div key={f.id} className={`dec-doubt-pill status-${status}`}>
-                      <span className="dec-doubt-num">Doubt {idx + 1}</span>
-                      <span className="dec-doubt-q">{f.question}</span>
-                      <span className="dec-doubt-badge">
-                        {status === 'proven'
-                          ? 'Verified'
-                          : status === 'claims'
-                            ? 'Contested'
-                            : 'Open'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {showNotesDrawer && (
-                <div className="dec-notes-drawer">
-                  {state.notes.length === 0 ? (
-                    <p className="dec-muted">No contradictions recorded in the margin yet.</p>
-                  ) : (
-                    <ul>
-                      {state.notes.map((n, idx) => (
-                        <li key={idx}>{n}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-
-              {/* Night 1 Starter Guide Strip */}
-              {isOnboardingAvailable(state.caseDef.id) &&
-                state.turn === 0 &&
-                state.caseDef.starterHint && (
-                  <div className="dec-starter-strip">
-                    <span>{state.caseDef.starterHint}</span>
+      {/* MAIN INTERROGATION HALL */}
+      {state.phase === 'playing' && (
+        <div className="play">
+          <main className="board">
+            {/* Night 1 Turn-0 Starter Guide Strip */}
+            {!hintSeen &&
+              !tourOpen &&
+              isOnboardingAvailable(state.caseDef.id) &&
+              state.turn === 0 && (
+                <div className="hint">
+                  <span>
+                    {state.caseDef.starterHint ||
+                      'Select two contradicting cards below, then press Confront.'}
+                  </span>
+                  <div className="hint-btns">
                     {state.caseDef.starterPair && (
                       <button
                         type="button"
-                        className="dec-mini-btn is-gold"
                         onClick={() => {
+                          const pair = state.caseDef.starterPair!;
                           soundEngine.playQuill();
+                          voiceEngine.unlock();
+                          setHintSeen(true);
                           setState((p) => ({
                             ...p,
-                            selectedIds: [...(p.caseDef.starterPair ?? [])],
+                            selectedIds: [pair[0], pair[1]],
+                            focusedCardId: pair[1],
                           }));
+                          speakCardById(pair[1]);
                         }}
                       >
-                        Select Pair
+                        Load First Lead
                       </button>
                     )}
+                    <button type="button" onClick={() => setTourOpen(true)}>
+                      Guide
+                    </button>
+                    <button type="button" onClick={() => setHintSeen(true)}>
+                      Dismiss
+                    </button>
                   </div>
-                )}
+                </div>
+              )}
 
-              {/* Two-stage Chronicler's Hint */}
-              {activeHint && (
-                <div className="dec-hint-scroll">
-                  <p>{activeHint.directionText}</p>
-                  {activeHint.level === 'two-step' && activeHint.exactText && (
-                    hintExpandedRuleId === activeHint.ruleId ? (
-                      <p className="dec-hint-exact">{activeHint.exactText}</p>
-                    ) : (
+            {/* Two-Stage Chronicler's Hint Strip */}
+            {activeHint &&
+              !(
+                !hintSeen &&
+                isOnboardingAvailable(state.caseDef.id) &&
+                state.turn === 0
+              ) && (
+                <div className="hint stuck-hint-bar">
+                  <div className="stuck-hint-copy">
+                    <span>
+                      {hintStage === 0
+                        ? activeHint.level === 'two-step'
+                          ? 'A senior clerk left a faint margin note beside these depositions.'
+                          : 'A subtle margin gloss points toward an unexamined seam.'
+                        : activeHint.directionText}
+                    </span>
+                    {hintStage === 2 && activeHint.exactText && (
+                      <strong className="stuck-hint-exact">{activeHint.exactText}</strong>
+                    )}
+                  </div>
+                  <div className="stuck-hint-actions">
+                    {hintStage === 0 && (
                       <button
                         type="button"
-                        className="dec-mini-btn"
-                        onClick={() => setHintExpandedRuleId(activeHint.ruleId)}
+                        onClick={() =>
+                          setStuckHintState({ ruleId: activeHint.ruleId, stage: 1 })
+                        }
+                      >
+                        Chronicler’s Hint
+                      </button>
+                    )}
+                    {hintStage === 1 && activeHint.exactText && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setStuckHintState({ ruleId: activeHint.ruleId, stage: 2 })
+                        }
                       >
                         Read Clerk’s Closer Gloss
                       </button>
-                    )
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
-            </section>
 
-            {/* Three Witnesses Status Strip */}
-            <section className="dec-witnesses-row" aria-label="Witnesses">
-              {state.npcs.map((npc) => (
-                <article
-                  key={npc.id}
-                  className={`dec-witness-card mood-${npc.mood} ${
-                    npc.confessed ? 'is-confessed' : ''
-                  }`}
-                >
-                  <div className="dec-witness-top">
-                    <PortraitMedallion
-                      name={npc.name}
-                      mood={npc.mood}
-                      size={56}
-                      src={getWitnessPortrait(state.caseDef.id, npc.id, npc.mood)}
-                    />
-                    <div className="dec-witness-info">
-                      <strong>{npc.name}</strong>
-                      <span>{npc.title}</span>
-                    </div>
-                    {npc.confessed && <span className="dec-stamp-mini">Confessed</span>}
-                  </div>
-                  <div className="dec-meters">
-                    <div className="dec-meter">
-                      <label>
-                        <span>Composure</span>
-                        <span>{npc.guard}</span>
-                      </label>
-                      <div className="dec-meter-track">
-                        <div
-                          className="dec-meter-fill fill-guard"
-                          style={{ width: `${npc.guard}%` }}
-                        />
-                      </div>
-                    </div>
-                    <div className="dec-meter">
-                      <label>
-                        <span>Cracks</span>
-                        <span>{npc.crack}</span>
-                      </label>
-                      <div className="dec-meter-track">
-                        <div
-                          className="dec-meter-fill fill-crack"
-                          style={{ width: `${npc.crack}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </section>
-
-            {/* Relics Tray (3 Exhibits) */}
-            <section className="dec-relics-section" aria-label="Physical Relics">
-              <div className="dec-subhead">
-                <h3>Sealed Relics</h3>
-                <span>Pair a relic against any sworn deposition below</span>
-              </div>
-              <div className="dec-relics-grid">
-                {state.caseDef.evidences.map((ev) => {
-                  const selected = state.selectedIds.includes(ev.id);
-                  return (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      className={`dec-relic-card ${selected ? 'is-selected' : ''}`}
-                      onClick={() => handleToggleSelect(ev.id)}
-                    >
-                      <RelicSeal
-                        artKey={ev.artKey}
-                        src={getEvidenceArt(state.caseDef.id, ev.id)}
-                        title={ev.title}
-                      />
-                      <div className="dec-relic-body">
-                        <strong>{ev.title}</strong>
-                        <span className="dec-relic-sub">{ev.shortLabel}</span>
-                        <p>{ev.detail}</p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* 4 Watches × 3 Witnesses Testimony Matrix */}
-            <section className="dec-matrix-section" aria-label="Sworn Depositions">
-              <div className="dec-subhead">
-                <h3>Sworn Depositions</h3>
-                <span>Tap two cards that contradict each other</span>
-              </div>
-              <div className="dec-watches-list">
-                {state.caseDef.timeSlots.map((slot, timeIdx) => {
-                  const rowSlips = state.slips.filter((s) => s.timeIndex === timeIdx);
-                  return (
-                    <div key={slot.label} className="dec-watch-group">
-                      <div className="dec-watch-header">
-                        <strong>{slot.label}</strong>
-                        <span>
-                          {slot.clock} · {slot.caption}
-                        </span>
-                      </div>
-                      <div className="dec-slips-row">
-                        {rowSlips.map((slip) => {
-                          const npc = state.npcs.find((n) => n.id === slip.npcId);
-                          const selected = state.selectedIds.includes(slip.id);
-                          const verified = slip.version > 1 && !slip.bluffed && !slip.locked;
-                          return (
-                            <button
-                              key={slip.id}
-                              type="button"
-                              className={`dec-slip-card ${selected ? 'is-selected' : ''} ${
-                                slip.locked ? 'is-locked' : ''
-                              } ${slip.bluffed ? 'is-bluffed' : ''} ${
-                                verified ? 'is-verified' : ''
-                              }`}
-                              onClick={() => handleToggleSelect(slip.id, slip.locked)}
-                            >
-                              <div className="dec-slip-top">
-                                <span className="dec-slip-who">{npc?.name}</span>
-                                <div className="dec-slip-tags">
-                                  {slip.locked && (
-                                    <span className="dec-tag-locked">Sealed</span>
-                                  )}
-                                  {verified && (
-                                    <span className="dec-tag-verified">Revised v{slip.version}</span>
-                                  )}
-                                  {slip.bluffed && (
-                                    <span className="dec-tag-guarded">Amended</span>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="dec-slip-summary">{slip.summary}</div>
-                              {slip.history.length > 0 && (
-                                <div className="dec-slip-history">
-                                  <s>{slip.history[slip.history.length - 1]}</s>
-                                </div>
-                              )}
-                              <p className="dec-slip-text">
-                                {slip.locked ? slip.unlockHint : slip.currentText}
-                              </p>
-                              <div className="dec-slip-loc">{slip.location}</div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Sticky Confrontation Bar */}
-            <div className="dec-action-dock">
-              <div className="dec-dock-slots">
-                <span className="dec-slot-chip">
-                  {state.selectedIds[0]
-                    ? getCardLabel(state, state.selectedIds[0])
-                    : 'Select First Card'}
-                </span>
-                <span className="dec-slot-x">×</span>
-                <span className="dec-slot-chip">
-                  {state.selectedIds[1]
-                    ? getCardLabel(state, state.selectedIds[1])
-                    : 'Select Second Card'}
-                </span>
-              </div>
-              <div className="dec-dock-buttons">
-                {state.selectedIds.length > 0 && (
-                  <button
-                    type="button"
-                    className="dec-btn dec-btn-ghost"
-                    onClick={() => setState((p) => ({ ...p, selectedIds: [] }))}
-                  >
-                    Clear
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="dec-btn dec-btn-crimson"
-                  disabled={state.selectedIds.length !== 2 || state.candles <= 0}
-                  onClick={handleConfront}
-                >
-                  Confront
-                </button>
-                <button
-                  type="button"
-                  className={`dec-btn ${
-                    provenCount === state.caseDef.facts.length || state.candles === 0
-                      ? 'dec-btn-gold'
-                      : 'dec-btn-ink'
-                  }`}
-                  onClick={handleOpenVerdictDesk}
-                >
-                  Verdict Desk
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* VERDICT DESK */}
-        {viewTab === 'daily' && state.phase === 'verdict' && (
-          <section className="dec-verdict-desk">
-            {getVerdictArt(state.caseDef.id) && (
-              <OilPaintingPlate
-                src={getVerdictArt(state.caseDef.id)}
-                alt={`${state.caseDef.title} Verdict Chamber`}
-                className="dec-verdict-banner"
-                fallbackLabel="V"
-              >
-                <div className="dec-verdict-banner-caption">
-                  <span>{state.caseDef.chronicleTitle}</span>
-                </div>
-              </OilPaintingPlate>
-            )}
-            <p className="dec-kicker">
-              {state.caseDef.chronicleTitle} · Final Inscription
-            </p>
-            <h2>Seal the Chronicle</h2>
-            <p className="dec-lead">{state.caseDef.verdictLead}</p>
-
-            <div className="dec-verdict-list">
-              {state.caseDef.facts.map((fact, idx) => {
-                const chosen = draftChoices[fact.id] ?? DOUBT;
+            {/* Mobile 4-Tab Switcher (3 Witnesses + Relics) */}
+            <div
+              className="mobile-tabs"
+              data-tour="mobile-tabs"
+              role="tablist"
+              aria-label="Switch witness or relics"
+            >
+              {state.npcs.map((n) => {
+                const slots = state.selectedIds
+                  .map((id, idx) =>
+                    state.slips.some((s) => s.id === id && s.npcId === n.id) ? idx + 1 : 0
+                  )
+                  .filter(Boolean);
+                const changed =
+                  n.mood !== 'calm' ||
+                  state.slips.some((s) => s.npcId === n.id && s.version > 1);
                 return (
-                  <fieldset key={fact.id} className="dec-verdict-item">
-                    <legend>
-                      Doubt {idx + 1}: {fact.question}
-                    </legend>
-                    <div className="dec-verdict-options">
-                      {fact.versions.map((ver) => {
-                        const unlocked = state.unlockedVersionIds.includes(ver.id);
-                        return (
-                          <label
-                            key={ver.id}
-                            className={`dec-verdict-option ${
-                              chosen === ver.id ? 'is-checked' : ''
-                            } ${!unlocked ? 'is-disabled' : ''}`}
-                          >
-                            <input
-                              type="radio"
-                              name={`fact-${fact.id}`}
-                              value={ver.id}
-                              disabled={!unlocked}
-                              checked={chosen === ver.id}
-                              onChange={() => {
-                                soundEngine.playQuill();
-                                setDraftChoices((p) => ({ ...p, [fact.id]: ver.id }));
-                              }}
-                            />
-                            <span>
-                              {unlocked
-                                ? ver.text
-                                : 'Unproven testimony — uncover this contradiction before sealing.'}
-                              {ver.isOfficial && unlocked && (
-                                <em className="dec-official-tag">Official Version</em>
-                              )}
-                            </span>
-                          </label>
-                        );
-                      })}
-                      <label
-                        className={`dec-verdict-option ${chosen === DOUBT ? 'is-checked' : ''}`}
-                      >
-                        <input
-                          type="radio"
-                          name={`fact-${fact.id}`}
-                          value={DOUBT}
-                          checked={chosen === DOUBT}
-                          onChange={() => {
-                            soundEngine.playQuill();
-                            setDraftChoices((p) => ({ ...p, [fact.id]: DOUBT }));
-                          }}
-                        />
-                        <span>Leave Unresolved — Inscribe as Unverified in the Margin</span>
-                      </label>
-                    </div>
-                  </fieldset>
+                  <button
+                    key={n.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={mobileTab === n.id}
+                    className={`mobile-tab ${mobileTab === n.id ? 'on' : ''} ${
+                      changed ? 'alert' : ''
+                    }`}
+                    onClick={() => setMobileTab(n.id)}
+                  >
+                    <span>{n.name.split(' ').slice(-1)[0]}</span>
+                    {slots.length > 0 && <em className="tab-badge">{slots.join('·')}</em>}
+                  </button>
                 );
               })}
+              {(() => {
+                const evSlots = state.selectedIds
+                  .map((id, idx) =>
+                    state.caseDef.evidences.some((e) => e.id === id) ? idx + 1 : 0
+                  )
+                  .filter(Boolean);
+                return (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mobileTab === 'evidence'}
+                    className={`mobile-tab ${mobileTab === 'evidence' ? 'on' : ''}`}
+                    onClick={() => setMobileTab('evidence')}
+                  >
+                    <span>Relics</span>
+                    {evSlots.length > 0 && <em className="tab-badge">{evSlots.join('·')}</em>}
+                  </button>
+                );
+              })()}
             </div>
 
-            <div className="dec-verdict-foot">
-              {state.candles > 0 && (
-                <button
-                  type="button"
-                  className="dec-btn dec-btn-ghost"
-                  onClick={() => setState((p) => ({ ...p, phase: 'playing' }))}
-                >
-                  Return to Cross-Examination ({state.candles} Tapers Left)
-                </button>
-              )}
-              <button
-                type="button"
-                className="dec-btn dec-btn-crimson dec-btn-lg"
-                disabled={submittingVerdict}
-                onClick={handleSealVerdict}
-              >
-                {submittingVerdict ? 'Pressing Crimson Wax...' : 'Seal the Verdict'}
-              </button>
-            </div>
-          </section>
-        )}
+            {/* DESKTOP: Top 3 Witness Portraits + Aligned 4 Watches × 3 Witnesses Matrix */}
+            <div
+              className={`matrix-stage ${mobileTab === 'evidence' ? 'mob-off' : ''}`}
+              aria-label="Witness Bench and Sworn Depositions"
+            >
+              <div className="matrix-desktop">
+                <div className="matrix-corner">
+                  <span>Watches</span>
+                  <em>Tap any slip to hear &amp; pair</em>
+                </div>
+                {state.npcs.map((n, idx) => renderWitnessSeat(n, idx))}
 
-        {/* ENDING SCREEN + THE COURT OF REDDIT */}
-        {viewTab === 'daily' && state.phase === 'ended' && state.ending && (
-          <div className="dec-ending-wrap">
-            <section className="dec-ending-card">
-              {getVerdictArt(state.caseDef.id) && (
-                <OilPaintingPlate
-                  src={getVerdictArt(state.caseDef.id)}
-                  alt={state.ending.title}
-                  className="dec-verdict-banner dec-ending-banner"
-                  fallbackLabel={state.ending.gradeCode}
-                >
-                  <div className="dec-verdict-banner-caption">
-                    <span>{state.caseDef.chronicleTitle} · {state.ending.grade}</span>
-                  </div>
-                </OilPaintingPlate>
-              )}
-              <div className="dec-ending-head">
-                <div className="dec-wax-stamp-box">
-                  <WaxSealCrest label={state.ending.gradeCode} size={74} />
-                  <span className="dec-stamp-text">{state.ending.stamp}</span>
-                </div>
-                <div>
-                  <p className="dec-kicker">{state.ending.grade}</p>
-                  <h2>{state.ending.title}</h2>
-                  <div className="dec-ending-stats">
-                    <span>
-                      Truths: <strong>{state.ending.truthCount}/{state.caseDef.facts.length}</strong>
-                    </span>
-                    <span>
-                      Contradictions:{' '}
-                      <strong>
-                        {state.ending.rulesCleared}/{state.ending.totalRules} ({state.ending.coveragePct}%)
-                      </strong>
-                    </span>
-                    <span>
-                      Tapers Left: <strong>{state.candles}/{state.maxCandles}</strong>
-                    </span>
-                  </div>
-                </div>
+                {state.caseDef.timeSlots.map((slot, timeIdx) => (
+                  <React.Fragment key={slot.label}>
+                    <div className="matrix-time-rail">
+                      <strong>{slot.label}</strong>
+                      <span>{slot.clock}</span>
+                      <em>{slot.caption}</em>
+                    </div>
+                    {state.npcs.map((n, npcIdx) => {
+                      const slip = state.slips.find(
+                        (s) => s.npcId === n.id && s.timeIndex === timeIdx
+                      );
+                      if (!slip) return <div key={`${timeIdx}-${n.id}`} />;
+                      return (
+                        <div
+                          key={slip.id}
+                          className="matrix-cell"
+                          data-tour={timeIdx === 0 && npcIdx === 0 ? 'slips-row' : undefined}
+                        >
+                          {renderSlipCard(slip)}
+                        </div>
+                      );
+                    })}
+                  </React.Fragment>
+                ))}
               </div>
 
-              <p className="dec-ending-body">{state.ending.body}</p>
-              <blockquote className="dec-ending-aftermath">
-                {state.ending.aftermath}
-              </blockquote>
+              {/* MOBILE: Active Witness Seat + 2x2 Slips Grid */}
+              <div className="matrix-mobile">
+                {state.npcs.map((n, idx) => (
+                  <div
+                    key={n.id}
+                    className={`mob-witness-pane ${mobileTab === n.id ? 'mob-on' : 'mob-off'}`}
+                  >
+                    {renderWitnessSeat(n, idx)}
+                    <div className="row-slips" data-tour={idx === 0 ? 'slips-row' : undefined}>
+                      {state.slips.filter((s) => s.npcId === n.id).map(renderSlipCard)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
 
-              {/* Historical Sources Comparison */}
-              <div className="dec-history-compare">
-                <h4>How Your Chronicle Compares With Classical Historians</h4>
-                <div className="dec-compare-grid">
-                  {state.caseDef.facts.map((fact) => {
-                    const picked = fact.versions.find(
-                      (v) => v.id === state.verdictChoices[fact.id]
+            {/* DUAL FULL-QUOTE READER (with GlossText + Voice Replay) */}
+            <div
+              className={`reader ${readerEntries.length >= 2 ? 'dual' : ''}`}
+              data-tour="reader"
+            >
+              {readerEntries.length > 0 ? (
+                <div className="reader-stack">
+                  {readerEntries.map((entry, idx) => {
+                    const isPrev = readerEntries.length >= 2 && idx === 0;
+                    const isSelectedCard = state.selectedIds.includes(entry.id);
+                    const itemSpeaking = Boolean(
+                      entry.speechId && voiceSnap.speakingId === entry.speechId
                     );
+                    const hasEntryVoice = Boolean(
+                      !entry.locked &&
+                        entry.idKey &&
+                        voiceEngine.resolveStaticUrl({
+                          idKey: entry.idKey,
+                          npcId: entry.slip ? entry.slip.npcId : 'narrator',
+                          text: entry.slip
+                            ? entry.slip.currentText
+                            : `${entry.ev?.title}. ${entry.ev?.detail}`,
+                        })
+                    );
+                    const slotTag = isPrev
+                      ? 'First Pick'
+                      : isSelectedCard
+                        ? readerEntries.length >= 2
+                          ? 'Second Pick'
+                          : 'Selected'
+                        : 'Preview';
+
                     return (
-                      <div key={fact.id} className="dec-compare-item">
-                        <strong>{fact.question}</strong>
-                        <p className="dec-compare-yours">
-                          Your Ruling:{' '}
-                          <span>{picked ? picked.text : 'Left Unresolved'}</span>
-                        </p>
-                        <ul>
-                          {fact.history.map((h) => (
-                            <li key={h.book}>
-                              <strong>{h.book}:</strong> {h.note}
-                            </li>
-                          ))}
-                        </ul>
+                      <div
+                        key={entry.id}
+                        className={`reader-item ${isPrev ? 'prev' : 'curr'} ${
+                          itemSpeaking ? 'speaking' : ''
+                        }`}
+                      >
+                        <div className="reader-head">
+                          <span className={`reader-slot-tag ${isPrev ? 'prev' : 'curr'}`}>
+                            {slotTag}
+                          </span>
+                          <span className="reader-label">{entry.label}</span>
+                          {voiceSnap.enabled && !entry.locked && hasEntryVoice && (
+                            <button
+                              type="button"
+                              className={`voice-btn sm ${itemSpeaking ? 'on' : ''}`}
+                              onClick={() => {
+                                if (itemSpeaking) voiceEngine.stop();
+                                else speakCardById(entry.id);
+                              }}
+                              aria-label={itemSpeaking ? 'Stop voice' : 'Listen to statement'}
+                            >
+                              <span className="voice-wave" aria-hidden="true">
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                              <span>{itemSpeaking ? 'Speaking' : 'Listen'}</span>
+                            </button>
+                          )}
+                        </div>
+                        {entry.slip ? (
+                          <div className="reader-text">
+                            <div className="reader-meta">
+                              {entry.slip.locked
+                                ? 'Status: Wax-sealed deposition (lower witness composure to break)'
+                                : `Location: ${entry.slip.location} · Present: ${entry.slip.present.join(', ')}`}
+                            </div>
+                            {entry.slip.version > 1 && !entry.slip.locked && (
+                              <s className="reader-old">
+                                <GlossText text={entry.slip.originalText} glossary={glossary} />
+                              </s>
+                            )}
+                            <p>
+                              <GlossText
+                                text={
+                                  entry.slip.locked
+                                    ? entry.slip.unlockHint ?? ''
+                                    : entry.slip.currentText
+                                }
+                                glossary={glossary}
+                              />
+                            </p>
+                            {entry.slip.bluffed && (
+                              <p className="reader-bluff-note">
+                                Clerk’s observation: The phrasing is smooth and composed—yet
+                                something in the account still rings hollow.
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="reader-text">
+                            <GlossText
+                              text={entry.ev ? entry.ev.detail : ''}
+                              glossary={glossary}
+                            />
+                          </p>
+                        )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
-
-              <div className="dec-ending-actions">
-                <button
-                  type="button"
-                  className="dec-btn dec-btn-gold"
-                  onClick={(e) => handleOpenDossier(e, state.caseDef.id, true)}
-                >
-                  Replay This Trial
-                </button>
-                <button
-                  type="button"
-                  className="dec-btn dec-btn-ghost"
-                  onClick={() => setViewTab('archive')}
-                >
-                  Browse Four Books Archive
-                </button>
-              </div>
-            </section>
-
-            {initData && (
-              <CourtOfReddit
-                stats={initData.stats}
-                leaderboard={initData.leaderboard}
-                profile={initData.profile}
-                currentEndingId={state.ending.id}
-                shareCardText={shareCardText}
-                commentPosted={commentPosted}
-                postingComment={postingComment}
-                commentNotice={commentNotice}
-                onPostComment={handlePostComment}
-              />
-            )}
-          </div>
-        )}
-      </main>
-
-      {/* CUTSCENE MODAL WITH THREE-WAY WITNESS INTERJECTION BUBBLE */}
-      {state.cutscene && state.phase === 'playing' && (
-        <div className="dec-modal-backdrop" role="dialog" aria-modal="true" aria-label="Cross-Examination Result">
-          <div className={`dec-cutscene-card outcome-${state.cutscene.outcome}`}>
-            <div className="dec-cutscene-head">
-              {state.cutscene.speakerNpcId && (() => {
-                const sp = state.npcs.find((n) => n.id === state.cutscene!.speakerNpcId);
-                return sp ? (
-                  <PortraitMedallion
-                    name={sp.name}
-                    mood={sp.mood}
-                    size={72}
-                    src={getWitnessPortrait(state.caseDef.id, sp.id, sp.mood)}
-                  />
-                ) : null;
-              })()}
-              <div>
-                <p className="dec-kicker">
-                  {state.cutscene.piercedBluff
-                    ? 'Excuse Pierced · 0 Tapers Spent'
-                    : state.cutscene.outcome === 'hit'
-                      ? 'Contradiction Proven'
-                      : state.cutscene.outcome === 'bluff'
-                        ? 'Witness Revises Deposition'
-                        : 'Cross-Examination'}
-                </p>
-                <h3>{state.cutscene.headline}</h3>
-              </div>
+              ) : (
+                <span className="reader-empty">
+                  Select any two cards to compare full sworn text side by side and hear original
+                  testimony; dotted-gold historical terms open glossary notes.
+                </span>
+              )}
             </div>
 
-            <blockquote className="dec-cutscene-dialogue">
-              {state.cutscene.dialogue}
-            </blockquote>
+            {/* SEALED RELICS SHELF (3 Physical Exhibits with Oil Art + Voice Playback) */}
+            <div
+              className={`evidence ${mobileTab === 'evidence' ? 'mob-on' : 'mob-off'}`}
+              data-tour="evidence"
+              aria-label="Sealed Physical Relics"
+            >
+              {state.caseDef.evidences.map((ev) => {
+                const selected = state.selectedIds.includes(ev.id);
+                const speechId = `ev-${ev.id}`;
+                const speaking = voiceSnap.speakingId === speechId;
+                const evKey = resolveEvidenceVoiceKey(state.caseDef.id, ev.id);
+                const hasVoice = Boolean(
+                  voiceEngine.resolveStaticUrl({
+                    idKey: evKey,
+                    npcId: 'narrator',
+                    text: `${ev.title}. ${ev.detail}`,
+                  })
+                );
 
-            {state.cutscene.bluffHint && (
-              <p className="dec-cutscene-note">{state.cutscene.bluffHint}</p>
-            )}
+                return (
+                  <div
+                    key={ev.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={selected}
+                    className={`ev ${selected ? 'sel' : ''} ${speaking ? 'speaking' : ''}`}
+                    onClick={() => handlePickCard(ev.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handlePickCard(ev.id);
+                      }
+                    }}
+                    onMouseEnter={() => setState((s) => ({ ...s, focusedCardId: ev.id }))}
+                  >
+                    <RelicSeal
+                      artKey={ev.artKey}
+                      src={getEvidenceArt(state.caseDef.id, ev.id)}
+                      title={ev.title}
+                    />
+                    <div className="ev-text">
+                      <div className="ev-head-row">
+                        <strong>{ev.title}</strong>
+                        {voiceSnap.enabled && hasVoice && (
+                          <button
+                            type="button"
+                            className={`slip-voice-btn ${speaking ? 'on' : ''}`}
+                            title={speaking ? 'Stop narration' : 'Listen to relic narration'}
+                            aria-label={speaking ? 'Stop narration' : 'Listen to relic narration'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (speaking) voiceEngine.stop();
+                              else speakEvidence(ev.id);
+                            }}
+                          >
+                            <span className="voice-wave" aria-hidden="true">
+                              <i />
+                              <i />
+                              <i />
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                      <span>{ev.shortLabel}</span>
+                    </div>
+                    {selected && (
+                      <span className="slip-badge">{state.selectedIds.indexOf(ev.id) + 1}</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </main>
 
-            {state.cutscene.unlockedSecretNpcId && (
-              <div className="dec-cutscene-callout is-gold">
-                Sealed Deposition Broken:{' '}
-                {state.npcs.find((n) => n.id === state.cutscene!.unlockedSecretNpcId)?.name}{' '}
-                yielded a hidden document!
-              </div>
-            )}
+          {notesPanel}
 
-            {state.cutscene.confessedNpcId && (
-              <div className="dec-cutscene-callout is-crimson">
-                Full Confession:{' '}
-                {state.npcs.find((n) => n.id === state.cutscene!.confessedNpcId)?.name}’s
-                composure has collapsed!
-              </div>
-            )}
+          {/* FIXED BOTTOM CONFRONTATION DOCK */}
+          <div className="dock" data-tour="dock">
+            <button
+              type="button"
+              className="btn-ghost sm mobile-only notes-toggle"
+              data-tour="notes-toggle"
+              onClick={() => setNotesOpen(true)}
+            >
+              Ledger {provenCount}/{state.caseDef.facts.length}
+            </button>
 
-            {/* Three-way interjection short bubble (<= 8 words) */}
-            {activeCrosstalk && (
-              <div className={`dec-crosstalk tone-${activeCrosstalk.tone}`}>
-                <PortraitMedallion
-                  name={activeCrosstalk.npcName}
-                  mood={activeCrosstalk.mood}
-                  size={44}
-                  src={getWitnessPortrait(
-                    state.caseDef.id,
-                    activeCrosstalk.npcId,
-                    activeCrosstalk.mood
-                  )}
-                />
-                <div className="dec-crosstalk-bubble">
-                  <strong>{activeCrosstalk.npcName} interjects:</strong> “{activeCrosstalk.line}”
-                </div>
-              </div>
-            )}
+            <div className="dock-slots">
+              {[0, 1].map((slotIdx) => {
+                const id = state.selectedIds[slotIdx];
+                return (
+                  <React.Fragment key={slotIdx}>
+                    {slotIdx === 1 && <i>×</i>}
+                    <button
+                      type="button"
+                      className={`dock-slot ${id ? 'on' : ''}`}
+                      disabled={!id}
+                      title={id ? 'Click to deselect' : undefined}
+                      onClick={() => id && handlePickCard(id, false, true)}
+                    >
+                      <span>
+                        {id
+                          ? getCardLabel(state, id)
+                          : slotIdx === 0
+                            ? 'Select first card'
+                            : 'Select second card'}
+                      </span>
+                      {id && <b>×</b>}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
 
-            <div className="dec-cutscene-foot">
+            {activeHint && (
               <button
                 type="button"
-                className="dec-btn dec-btn-crimson"
+                className="btn-ghost sm dock-hint-btn"
                 onClick={() => {
-                  soundEngine.stopVoice();
-                  setState((p) => ({ ...p, cutscene: null }));
+                  const nextStage: 1 | 2 =
+                    hintStage === 0 ? 1 : activeHint.exactText ? 2 : 1;
+                  setStuckHintState({ ruleId: activeHint.ruleId, stage: nextStage });
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
-                Continue Vigil
+                {hintStage === 0 ? "Chronicler's Hint" : 'Closer Gloss'}
               </button>
+            )}
+
+            <div className="dock-clash-wrap">
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={state.selectedIds.length < 2 || state.candles <= 0}
+                onClick={handleConfront}
+              >
+                {preview?.outcome === 'repeat' ? 'Press Again' : 'Confront'}
+              </button>
+              {state.selectedIds.length === 2 && (
+                <span className={`dock-cost-hint ${watchInfo.urgent ? 'urgent' : ''}`}>
+                  {preview?.outcome === 'repeat'
+                    ? '0 Tapers'
+                    : tierRules.missCandleCost > 1
+                      ? '1 Taper · Misstep 2'
+                      : '1 Taper'}
+                </span>
+              )}
             </div>
+
+            <button
+              type="button"
+              className={`btn-ghost ${
+                provenCount === state.caseDef.facts.length || state.candles === 0
+                  ? 'dock-verdict-ready'
+                  : ''
+              }`}
+              onClick={() => {
+                voiceEngine.stop();
+                soundEngine.playPageTurn();
+                setState((s) => ({ ...s, phase: 'verdict', cutscene: null }));
+              }}
+            >
+              Draft Verdict
+            </button>
           </div>
         </div>
       )}
 
-      {/* CHRONICLE SOURCES MODAL */}
-      {showSources && (
-        <ChronicleSourcesModal
-          caseDef={state.caseDef}
-          onClose={() => setShowSources(false)}
+      {/* VERDICT DESK */}
+      {state.phase === 'verdict' && (
+        <VerdictDesk
+          state={state}
+          initialChoices={state.verdictChoices}
+          submitting={submittingVerdict}
+          onBack={() => {
+            soundEngine.playPageTurn();
+            setState((s) => ({ ...s, phase: 'playing' }));
+          }}
+          onSubmit={(choices) => void handleSealVerdict(choices)}
         />
       )}
 
-      {/* NIGHT 1 ONBOARDING MODAL */}
-      {showTour && state.caseDef.onboardingSteps && (
-        <OnboardingModal
-          steps={state.caseDef.onboardingSteps}
-          starterHint={state.caseDef.starterHint}
-          onComplete={handleCompleteTour}
+      {/* ENDING SCREEN + THE COURT OF REDDIT */}
+      {state.phase === 'ended' && state.ending && (
+        <EndingScreen
+          state={state}
+          initData={initData}
+          shareCardText={shareCardText}
+          commentPosted={commentPosted}
+          postingComment={postingComment}
+          commentNotice={commentNotice}
+          onPostComment={() => void handlePostComment()}
+          onReplay={handleRestartCase}
+          onHome={goHome}
+          onSources={() => setSourcesCaseId(state.caseDef.id)}
+        />
+      )}
+
+      {/* INTERACTIVE SPOTLIGHT PRIMER (NIGHT 1) */}
+      <OnboardingTour
+        open={tourOpen && isOnboardingAvailable(state.caseDef.id)}
+        caseDef={state.caseDef}
+        allowStarterDemo={isOnboardingAvailable(state.caseDef.id)}
+        onClose={handleCloseTour}
+        onSelectMobileTab={setMobileTab}
+      />
+
+      {/* CONFRONTATION CUTSCENE OVERLAY */}
+      {state.cutscene && state.phase === 'playing' && (
+        <Cutscene
+          state={state}
+          cut={state.cutscene}
+          crosstalk={crosstalk}
+          onClose={handleCloseCutscene}
+        />
+      )}
+
+      {/* PRIMARY CHRONICLE SOURCES MODAL */}
+      {sourcesCaseId && (
+        <ChronicleSourcesModal
+          caseDef={getCaseById(sourcesCaseId)}
+          onClose={() => setSourcesCaseId(null)}
         />
       )}
     </div>

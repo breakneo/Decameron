@@ -361,6 +361,11 @@ class DecameronSoundEngine {
   }
 
   public stopVoice() {
+    this.stopVoiceBuffer();
+    this.setVoiceDucking(false);
+  }
+
+  public stopVoiceBuffer() {
     if (!this.activeVoiceSrc) return;
     const src = this.activeVoiceSrc;
     this.activeVoiceSrc = null;
@@ -371,21 +376,25 @@ class DecameronSoundEngine {
       // Ignore already stopped source
     }
     safeDisconnect([src]);
-    this.setVoiceDucking(false);
   }
 
-  /** Plays a pre-recorded voice URL with automatic BGM ducking; silently no-ops if missing */
-  public async playStaticVoice(url?: string): Promise<boolean> {
-    if (!url || this.muted || typeof fetch === 'undefined') return false;
+  /** Plays a pre-fetched voice ArrayBuffer on the dedicated voice bus (independent of music mute) */
+  public async playVoiceBuffer(
+    buf: ArrayBuffer,
+    onEnded?: () => void
+  ): Promise<boolean> {
     const ctx = this.ensure();
     if (!ctx || !this.voiceBus) return false;
     try {
-      const resp = await fetch(url);
-      if (!resp.ok) return false;
-      const bytes = await resp.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(bytes.slice(0));
-      this.stopVoice();
-      this.setVoiceDucking(true);
+      if (ctx.state === 'suspended') {
+        try {
+          await ctx.resume();
+        } catch {
+          // Ignore resume rejection outside user gesture
+        }
+      }
+      const decoded = await ctx.decodeAudioData(buf.slice(0));
+      this.stopVoiceBuffer();
       const src = ctx.createBufferSource();
       src.buffer = decoded;
       src.connect(this.voiceBus);
@@ -394,11 +403,31 @@ class DecameronSoundEngine {
         safeDisconnect([src]);
         if (this.activeVoiceSrc === src) {
           this.activeVoiceSrc = null;
-          this.setVoiceDucking(false);
         }
+        onEnded?.();
       };
       src.start(0);
       return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Plays a pre-recorded voice URL with automatic BGM ducking; silently no-ops if missing */
+  public async playStaticVoice(url?: string): Promise<boolean> {
+    if (!url || typeof fetch === 'undefined') return false;
+    const ctx = this.ensure();
+    if (!ctx || !this.voiceBus) return false;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return false;
+      const bytes = await resp.arrayBuffer();
+      this.setVoiceDucking(true);
+      const started = await this.playVoiceBuffer(bytes, () => {
+        this.setVoiceDucking(false);
+      });
+      if (!started) this.setVoiceDucking(false);
+      return started;
     } catch {
       this.setVoiceDucking(false);
       return false;

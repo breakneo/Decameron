@@ -32,6 +32,7 @@ export const CHARACTER_MODEL = 'gemini-3.8-flash-tts';
 export const NARRATOR_MODEL = 'gemini-3.8-flash-lite-tts';
 
 const DRY_RUN = process.argv.includes('--dry-run');
+const SYNC_ONLY = process.argv.includes('--sync-only');
 const FORCE = process.argv.includes('--force');
 const limitIdx = process.argv.indexOf('--limit');
 const MAX_CLIPS_THIS_RUN =
@@ -55,7 +56,7 @@ const API_KEY =
   process.env.GEMINI_API_KEY ||
   (fs.existsSync(keyPath) ? fs.readFileSync(keyPath, 'utf8').trim() : '');
 
-if (IS_MAIN && !DRY_RUN && !API_KEY) {
+if (IS_MAIN && !DRY_RUN && !SYNC_ONLY && !API_KEY) {
   console.error('Missing ~/.config/gemini/api_key or GEMINI_API_KEY environment variable');
   process.exit(1);
 }
@@ -295,7 +296,7 @@ async function loadProjectData() {
     stdin: {
       contents: `
         export { PLAYABLE_CASE_LIST, SEASON_ONE_CATALOG } from './src/shared/cases/index.ts';
-        export { STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP, AVAILABLE_BGM_URLS } from './src/client/audio/staticVoiceMap.ts';
+        export * as voiceMapModule from './src/client/audio/staticVoiceMap.ts';
       `,
       resolveDir: ROOT,
       loader: 'ts',
@@ -316,7 +317,7 @@ async function loadProjectData() {
   }
 }
 
-export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap) {
+export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap, existingIdMap = {}) {
   const jobs = [];
   const seenUrls = new Set();
   const safeSlug = (s) => String(s || '').replace(/[^a-zA-Z0-9_]/g, '_');
@@ -354,6 +355,7 @@ export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap)
       tag,
       voiceKeys: mapTargets.voiceKeys || [],
       cutsceneKeys: mapTargets.cutsceneKeys || [],
+      idKeys: mapTargets.idKeys || [],
     });
   };
 
@@ -361,25 +363,33 @@ export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap)
   // 1) 3 opening shots
   caseDef.openingShots.forEach((shot, i) => {
     const key = `${caseDef.id}:opening:${i}`;
-    const url = existingCutMap[key] || `/audio/voice/${prefix}_nar_open_${i}.mp3`;
-    pushJob(url, 'narrator', 'narrator', shot.caption, key, { cutsceneKeys: [key] });
+    const url = existingIdMap[key] || existingCutMap[key] || `/audio/voice/${prefix}_nar_open_${i}.mp3`;
+    pushJob(url, 'narrator', 'narrator', shot.caption, key, {
+      cutsceneKeys: [key],
+      idKeys: [key],
+    });
   });
 
   // 2) 3 relic narrations
   for (const ev of caseDef.evidences) {
     const text = `${ev.title}. ${ev.detail}`;
     const k = `narrator:${extractSpokenText(text, { keepFull: true }).slice(0, 220)}`;
-    const url = existingVoiceMap[k] || `/audio/voice/${prefix}_nar_ev_${safeSlug(ev.id)}.mp3`;
-    pushJob(url, 'narrator', 'narrator', text, `ev:${ev.id}`, { voiceKeys: [k] });
+    const idKey = `${caseDef.id}:ev:${ev.id}`;
+    const url = existingIdMap[idKey] || existingVoiceMap[k] || `/audio/voice/${prefix}_nar_ev_${safeSlug(ev.id)}.mp3`;
+    pushJob(url, 'narrator', 'narrator', text, `ev:${ev.id}`, {
+      voiceKeys: [k],
+      idKeys: [idKey],
+    });
   }
 
   // 3) 5 ending verdicts
   for (const endId of ['truth', 'curved', 'scapegoat', 'sealed', 'partial']) {
     const end = caseDef.endings[endId];
     const key = `${caseDef.id}:ending:${endId}`;
-    const url = existingCutMap[key] || `/audio/voice/${prefix}_nar_end_${endId}.mp3`;
+    const url = existingIdMap[key] || existingCutMap[key] || `/audio/voice/${prefix}_nar_end_${endId}.mp3`;
     pushJob(url, 'narrator', 'narrator', `${end.title}. ${end.body}`, key, {
       cutsceneKeys: [key],
+      idKeys: [key],
     });
   }
 
@@ -387,46 +397,67 @@ export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap)
   // 4) 11 initial testimony slips
   for (const slip of caseDef.slips.filter((s) => !s.locked)) {
     const k = `${slip.npcId}:${extractSpokenText(slip.originalText).slice(0, 220)}`;
-    const url = existingVoiceMap[k] || `/audio/voice/${prefix}_slip_${safeSlug(slip.id)}.mp3`;
-    pushJob(url, slip.npcId, 'card', slip.originalText, `slip:${slip.id}`, { voiceKeys: [k] });
+    const idKey = `${caseDef.id}:slip:${slip.id}`;
+    const url = existingIdMap[idKey] || existingVoiceMap[k] || `/audio/voice/${prefix}_slip_${safeSlug(slip.id)}.mp3`;
+    pushJob(url, slip.npcId, 'card', slip.originalText, `slip:${slip.id}`, {
+      voiceKeys: [k],
+      idKeys: [idKey],
+    });
   }
 
   // 5) 1 locked secret slip unlock testimony
   for (const npc of caseDef.npcs) {
     if (!npc.secretUnlockText) continue;
     const k = `${npc.id}:${extractSpokenText(npc.secretUnlockText).slice(0, 220)}`;
-    const url = existingVoiceMap[k] || `/audio/voice/${prefix}_secret_${safeSlug(npc.id)}.mp3`;
-    pushJob(url, npc.id, 'hit', npc.secretUnlockText, `secret:${npc.id}`, { voiceKeys: [k] });
+    const idKey = `${caseDef.id}:secret:${npc.id}`;
+    const url = existingIdMap[idKey] || existingVoiceMap[k] || `/audio/voice/${prefix}_secret_${safeSlug(npc.id)}.mp3`;
+    pushJob(url, npc.id, 'hit', npc.secretUnlockText, `secret:${npc.id}`, {
+      voiceKeys: [k],
+      idKeys: [idKey],
+    });
   }
 
   // 6) 9 revised testimonies
   for (const rule of caseDef.contradictions) {
     const slip = caseDef.slips.find((s) => s.id === rule.revisedSlipId);
     const k = `${slip.npcId}:${extractSpokenText(rule.newText).slice(0, 220)}`;
-    const url = existingVoiceMap[k] || `/audio/voice/${prefix}_rev_${safeSlug(rule.id)}.mp3`;
-    pushJob(url, slip.npcId, 'hit', rule.newText, `rev:${rule.id}`, { voiceKeys: [k] });
+    const idKey = `${caseDef.id}:rev:${rule.id}`;
+    const url = existingIdMap[idKey] || existingVoiceMap[k] || `/audio/voice/${prefix}_rev_${safeSlug(rule.id)}.mp3`;
+    pushJob(url, slip.npcId, 'hit', rule.newText, `rev:${rule.id}`, {
+      voiceKeys: [k],
+      idKeys: [idKey],
+    });
   }
 
   // 7) 9 hit cutscenes
   for (const rule of caseDef.contradictions) {
     const key = `${caseDef.id}:rule:${rule.id}`;
-    const url = existingCutMap[key] || `/audio/voice/${prefix}_cut_${safeSlug(rule.id)}.mp3`;
-    pushJob(url, rule.speakerNpcId, 'hit', rule.fallbackDialogue, key, { cutsceneKeys: [key] });
+    const url = existingIdMap[key] || existingCutMap[key] || `/audio/voice/${prefix}_cut_${safeSlug(rule.id)}.mp3`;
+    pushJob(url, rule.speakerNpcId, 'hit', rule.fallbackDialogue, key, {
+      cutsceneKeys: [key],
+      idKeys: [key],
+    });
   }
 
   // 8) 3 confession cutscenes
   for (const npc of caseDef.npcs) {
     const key = `${caseDef.id}:confess:${npc.id}`;
-    const url = existingCutMap[key] || `/audio/voice/${prefix}_cut_confess_${safeSlug(npc.id)}.mp3`;
-    pushJob(url, npc.id, 'confess', npc.confessText, key, { cutsceneKeys: [key] });
+    const url = existingIdMap[key] || existingCutMap[key] || `/audio/voice/${prefix}_cut_confess_${safeSlug(npc.id)}.mp3`;
+    pushJob(url, npc.id, 'confess', npc.confessText, key, {
+      cutsceneKeys: [key],
+      idKeys: [key],
+    });
   }
 
   // 9) 3 miss cutscenes (locked reuses miss MP3)
   for (const npc of caseDef.npcs) {
     const key = `${caseDef.id}:miss:${npc.id}`;
     const lockedKey = `${caseDef.id}:locked:${npc.id}`;
-    const url = existingCutMap[key] || `/audio/voice/${prefix}_cut_miss_${safeSlug(npc.id)}.mp3`;
-    pushJob(url, npc.id, 'miss', npc.missLine, key, { cutsceneKeys: [key, lockedKey] });
+    const url = existingIdMap[key] || existingCutMap[key] || `/audio/voice/${prefix}_cut_miss_${safeSlug(npc.id)}.mp3`;
+    pushJob(url, npc.id, 'miss', npc.missLine, key, {
+      cutsceneKeys: [key, lockedKey],
+      idKeys: [key, lockedKey],
+    });
   }
 
   // 10) Tier 2-5 only: 3 bluff clips (1 clip shared by card & cutscene; Tier 1 never triggers bluff)
@@ -435,10 +466,11 @@ export function buildVoiceJobsForCase(caseDef, existingVoiceMap, existingCutMap)
       if (!rule.bluff) continue;
       const key = `${caseDef.id}:bluff:${rule.id}`;
       const cardKey = `${rule.speakerNpcId}:${extractSpokenText(rule.bluff.newText).slice(0, 220)}`;
-      const url = existingCutMap[key] || `/audio/voice/${prefix}_bluff_${safeSlug(rule.id)}.mp3`;
+      const url = existingIdMap[key] || existingCutMap[key] || `/audio/voice/${prefix}_bluff_${safeSlug(rule.id)}.mp3`;
       pushJob(url, rule.speakerNpcId, 'bluff', rule.bluff.newText, key, {
         voiceKeys: [cardKey],
         cutsceneKeys: [key],
+        idKeys: [key],
       });
     }
   }
@@ -487,15 +519,26 @@ function isValidExistingAudioRelUrl(relUrl) {
   }
 }
 
-function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, allJobs) {
+function syncStaticVoiceMap(
+  existingVoiceMap,
+  existingCutMap,
+  existingIdMap,
+  existingBgmMap,
+  allJobs,
+  { forceWrite = false } = {}
+) {
   const nextVoice = {};
   const nextCut = {};
+  const nextId = {};
 
   for (const [k, v] of Object.entries(existingVoiceMap || {})) {
     if (isValidExistingAudioRelUrl(v)) nextVoice[k] = v;
   }
   for (const [k, v] of Object.entries(existingCutMap || {})) {
     if (isValidExistingAudioRelUrl(v)) nextCut[k] = v;
+  }
+  for (const [k, v] of Object.entries(existingIdMap || {})) {
+    if (isValidExistingAudioRelUrl(v)) nextId[k] = v;
   }
 
   let added = 0;
@@ -513,14 +556,23 @@ function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, al
         added++;
       }
     }
+    for (const ik of job.idKeys || []) {
+      if (nextId[ik] !== job.relUrl) {
+        nextId[ik] = job.relUrl;
+        added++;
+      }
+    }
   }
 
   const prevVoiceKeys = Object.keys(existingVoiceMap || {}).length;
   const prevCutKeys = Object.keys(existingCutMap || {}).length;
+  const prevIdKeys = Object.keys(existingIdMap || {}).length;
   const changed =
+    forceWrite ||
     added > 0 ||
     Object.keys(nextVoice).length !== prevVoiceKeys ||
-    Object.keys(nextCut).length !== prevCutKeys;
+    Object.keys(nextCut).length !== prevCutKeys ||
+    Object.keys(nextId).length !== prevIdKeys;
   if (!changed) return 0;
 
   const content = [
@@ -533,6 +585,22 @@ function syncStaticVoiceMap(existingVoiceMap, existingCutMap, existingBgmMap, al
     `export const STATIC_VOICE_MAP: Record<string, string> = ${JSON.stringify(nextVoice, null, 2)};`,
     '',
     `export const STATIC_CUTSCENE_VOICE_MAP: Record<string, string> = ${JSON.stringify(nextCut, null, 2)};`,
+    '',
+    '/**',
+    ' * Exact deterministic ID voice map (zero truncation risk across all 7 playback nodes).',
+    ' * Key formats:',
+    ' *   - <caseId>:opening:<0|1|2>',
+    ' *   - <caseId>:ev:<evId>',
+    ' *   - <caseId>:slip:<slipId>',
+    ' *   - <caseId>:secret:<npcId>',
+    ' *   - <caseId>:rev:<ruleId>',
+    ' *   - <caseId>:bluff:<ruleId>',
+    ' *   - <caseId>:rule:<ruleId>',
+    ' *   - <caseId>:confess:<npcId>',
+    ' *   - <caseId>:miss:<npcId> / <caseId>:locked:<npcId>',
+    ' *   - <caseId>:ending:<endingId>',
+    ' */',
+    `export const STATIC_ID_VOICE_MAP: Record<string, string> = ${JSON.stringify(nextId, null, 2)};`,
     '',
     '/**',
     ' * Available Lyria European classical acoustic BGM tracks.',
@@ -763,21 +831,36 @@ function cleanupTmpDir() {
 }
 
 async function main() {
-  const {
-    PLAYABLE_CASE_LIST,
-    SEASON_ONE_CATALOG,
-    STATIC_VOICE_MAP,
-    STATIC_CUTSCENE_VOICE_MAP,
-    AVAILABLE_BGM_URLS,
-  } = await loadProjectData();
+  const { PLAYABLE_CASE_LIST, SEASON_ONE_CATALOG, voiceMapModule } = await loadProjectData();
+  const STATIC_VOICE_MAP = voiceMapModule.STATIC_VOICE_MAP ?? {};
+  const STATIC_CUTSCENE_VOICE_MAP = voiceMapModule.STATIC_CUTSCENE_VOICE_MAP ?? {};
+  const STATIC_ID_VOICE_MAP = voiceMapModule.STATIC_ID_VOICE_MAP ?? {};
+  const AVAILABLE_BGM_URLS = voiceMapModule.AVAILABLE_BGM_URLS ?? {};
 
   const orderedCases = orderCasesForQueue(PLAYABLE_CASE_LIST, SEASON_ONE_CATALOG).filter((c) =>
     ONLY_CASES ? ONLY_CASES.has(c.id) : true
   );
 
   const allJobs = orderedCases.flatMap((c) =>
-    buildVoiceJobsForCase(c, STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP)
+    buildVoiceJobsForCase(c, STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP, STATIC_ID_VOICE_MAP)
   );
+  if (SYNC_ONLY) {
+    const added = syncStaticVoiceMap(
+      STATIC_VOICE_MAP,
+      STATIC_CUTSCENE_VOICE_MAP,
+      STATIC_ID_VOICE_MAP,
+      AVAILABLE_BGM_URLS,
+      allJobs,
+      { forceWrite: true }
+    );
+    const presentJobs = allJobs.filter(
+      (j) => fs.existsSync(j.outPath) && fs.statSync(j.outPath).size >= MIN_VALID_MP3_BYTES
+    );
+    console.log(
+      `[sync-only] Synced ${presentJobs.length} existing MP3 files (+${added} new map keys) into src/client/audio/staticVoiceMap.ts`
+    );
+    return;
+  }
   const progress = loadProgress();
   const isJobCompleted = (job) => {
     if (FORCE) return false;
@@ -852,7 +935,13 @@ async function main() {
 
   const flushState = () => {
     saveProgress(progress);
-    syncStaticVoiceMap(STATIC_VOICE_MAP, STATIC_CUTSCENE_VOICE_MAP, AVAILABLE_BGM_URLS, allJobs);
+    syncStaticVoiceMap(
+      STATIC_VOICE_MAP,
+      STATIC_CUTSCENE_VOICE_MAP,
+      STATIC_ID_VOICE_MAP,
+      AVAILABLE_BGM_URLS,
+      allJobs
+    );
   };
 
   const onSignal = (sig) => {
@@ -976,6 +1065,7 @@ async function main() {
             syncStaticVoiceMap(
               STATIC_VOICE_MAP,
               STATIC_CUTSCENE_VOICE_MAP,
+              STATIC_ID_VOICE_MAP,
               AVAILABLE_BGM_URLS,
               allJobs
             );
@@ -1021,6 +1111,7 @@ async function main() {
   const synced = syncStaticVoiceMap(
     STATIC_VOICE_MAP,
     STATIC_CUTSCENE_VOICE_MAP,
+    STATIC_ID_VOICE_MAP,
     AVAILABLE_BGM_URLS,
     allJobs
   );

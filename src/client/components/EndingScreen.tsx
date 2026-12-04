@@ -1,0 +1,227 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import type { InitResponse } from '../../shared/apiTypes';
+import type { GameState } from '../../shared/types';
+import { getCaseCoverArt, getVerdictArt } from '../art';
+import { resolveEndingVoiceKey, voiceEngine } from '../audio/voiceEngine';
+import { CourtOfReddit } from './CourtOfReddit';
+
+/**
+ * Ending Verdict Screen:
+ * - Full-bleed oil-painting hero with Ken Burns push-in + slamming Crimson Wax Seal
+ * - Auto-plays narrator verdict recording with Replay Verdict button
+ * - Three-column Historical Sources Comparison table
+ * - Seamlessly embeds The Court of Reddit (5-ending distribution, Daily Leaderboard, spoiler-free Post to Comments)
+ */
+export const EndingScreen: React.FC<{
+  state: GameState;
+  initData: InitResponse | null;
+  shareCardText: string;
+  commentPosted: boolean;
+  postingComment: boolean;
+  commentNotice: string | null;
+  onPostComment: () => void;
+  onReplay: () => void;
+  onHome: () => void;
+  onSources: () => void;
+}> = ({
+  state,
+  initData,
+  shareCardText,
+  commentPosted,
+  postingComment,
+  commentNotice,
+  onPostComment,
+  onReplay,
+  onHome,
+  onSources,
+}) => {
+  const e = state.ending!;
+  const { facts } = state.caseDef;
+  const [voiceSnap, setVoiceSnap] = useState(() => voiceEngine.getSnapshot());
+
+  const endingSpeechId = `ending-${state.caseDef.id}-${e.id}`;
+  const endingIdKey = resolveEndingVoiceKey(state.caseDef.id, e.id);
+  const hasEndingVoice = Boolean(
+    voiceEngine.resolveStaticUrl({
+      idKey: endingIdKey,
+      npcId: 'narrator',
+      text: `${e.title}. ${e.body}`,
+    })
+  );
+  const isSpeaking = voiceSnap.speakingId === endingSpeechId;
+
+  const speakEnding = useCallback(() => {
+    voiceEngine.unlock();
+    void voiceEngine.speak({
+      id: endingSpeechId,
+      idKey: endingIdKey,
+      npcId: 'narrator',
+      text: `${e.title}. ${e.body}`,
+    });
+  }, [endingSpeechId, endingIdKey, e.title, e.body]);
+
+  useEffect(() => {
+    const unsub = voiceEngine.subscribe(setVoiceSnap);
+    speakEnding();
+    return () => {
+      unsub();
+      voiceEngine.stop();
+    };
+  }, [speakEnding]);
+
+  const heroArt = getVerdictArt(state.caseDef.id) ?? getCaseCoverArt(state.caseDef.id);
+
+  return (
+    <section className="ending">
+      <div className="ending-hero">
+        {heroArt && <img src={heroArt} alt={e.title} draggable={false} />}
+        <div className="ending-hero-shade" />
+        <div className="ending-stamp" aria-label={`Rank ${e.gradeCode} ${e.stamp}`}>
+          <small>{e.gradeCode}</small>
+          <span>{e.stamp}</span>
+        </div>
+        <div className="ending-headline">
+          <span>
+            {state.caseDef.chronicleTitle} · {e.grade}
+          </span>
+          <h2>{e.title}</h2>
+        </div>
+      </div>
+
+      <div className="ending-body">
+        <div className="ending-top-bar">
+          <div className="ending-metrics-pills">
+            <span>
+              Truths Verified: <strong>{e.truthCount}/{facts.length}</strong>
+            </span>
+            <span>
+              Contradictions: <strong>{e.rulesCleared}/{e.totalRules} ({e.coveragePct}%)</strong>
+            </span>
+            <span>
+              Tapers Left: <strong>{state.candles}/{state.maxCandles}</strong>
+            </span>
+          </div>
+
+          {voiceSnap.enabled && hasEndingVoice && (
+            <button
+              type="button"
+              className={`voice-btn sm ${isSpeaking ? 'on' : ''}`}
+              onClick={() => (isSpeaking ? voiceEngine.stop() : speakEnding())}
+            >
+              <span className="voice-wave" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>
+                {isSpeaking
+                  ? voiceSnap.loading
+                    ? 'Preparing...'
+                    : 'Narrating Verdict'
+                  : 'Replay Verdict Narration'}
+              </span>
+            </button>
+          )}
+        </div>
+
+        <p className="reveal r1">{e.body}</p>
+        <p className="reveal r2 ending-after">{e.aftermath}</p>
+
+        {/* Three-Column Historical Sources Comparison */}
+        <div className="reveal r3 compare">
+          <div className="compare-head">
+            <h3>Your Chronicle · Classical Historians Compared</h3>
+            <div className="compare-stats">
+              <strong>
+                Core Doubts · {e.truthCount} / {facts.length} Restored
+              </strong>
+              <span className="compare-coverage">
+                Contradictions Exposed {e.rulesCleared} / {e.totalRules} ({e.coveragePct}%)
+              </span>
+            </div>
+          </div>
+
+          {e.id === 'truth' && e.rulesCleared < e.totalRules && (
+            <p className="compare-coverage-tip">
+              {e.rulesCleared < 6
+                ? `You uncovered all core truths, yet ${e.totalRules - e.rulesCleared} hidden contradictions remain. Expose 6+ to earn Rank S · Iron Quill.`
+                : `${e.totalRules - e.rulesCleared} side contradictions remain unexposed. Clear all ${e.totalRules}/${e.totalRules} to earn Rank S · Complete Chronicle.`}
+            </p>
+          )}
+
+          <div className="compare-table">
+            {facts.map((f) => {
+              const pick = f.versions.find((v) => v.id === state.verdictChoices[f.id]);
+              const truth = f.versions.find((v) => v.isTruth)!;
+              const truthProven = state.unlockedVersionIds.includes(truth.id);
+              const mineStatus = pick?.isTruth ? 'ok' : truthProven ? 'curved' : 'unproven';
+              const mineNote = pick?.isTruth
+                ? '✓ Verified & inscribed faithfully'
+                : truthProven
+                  ? '· Truth uncovered, yet another account entered'
+                  : '· Unproven during this vigil';
+              return (
+                <div key={f.id} className="compare-row">
+                  <div className="cr-q">{f.question}</div>
+                  <div className={`cr-mine ${mineStatus}`}>
+                    <span>Your Ruling</span>
+                    {pick ? pick.text : 'Left Unresolved'}
+                    <i>{mineNote}</i>
+                  </div>
+                  <ul className="cr-books">
+                    {f.history.map((h) => {
+                      const rel =
+                        h.versionId === null
+                          ? 'none'
+                          : pick && h.versionId === pick.id
+                            ? 'same'
+                            : 'diff';
+                      return (
+                        <li key={h.book} className={`rel-${rel}`}>
+                          <b>{h.book}</b>
+                          <span>
+                            {rel === 'same' ? 'Aligned' : rel === 'diff' ? 'Divergent' : 'Silent'}
+                          </span>
+                          <em>{h.note}</em>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* The Court of Reddit — Global 5-Ending Distribution, Daily Leaderboard & Spoiler-Free Comment Card */}
+        {initData && (
+          <div className="reveal r4 ending-reddit-wrap">
+            <CourtOfReddit
+              stats={initData.stats}
+              leaderboard={initData.leaderboard}
+              profile={initData.profile}
+              currentEndingId={e.id}
+              shareCardText={shareCardText}
+              commentPosted={commentPosted}
+              postingComment={postingComment}
+              commentNotice={commentNotice}
+              onPostComment={onPostComment}
+            />
+          </div>
+        )}
+
+        <div className="reveal r4 ending-footer-btns">
+          <button type="button" className="btn-primary" onClick={onReplay}>
+            Replay This Trial
+          </button>
+          <button type="button" className="btn-ghost" onClick={onSources}>
+            Primary Chronicles
+          </button>
+          <button type="button" className="btn-ghost" onClick={onHome}>
+            Return to Shelf
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+};
