@@ -3,6 +3,10 @@ import { IDES_OF_MARCH_CASE } from './idesOfMarch';
 import { CHRISTOPHER_MARLOWE_CASE } from './christopherMarlowe';
 import { MARTIN_GUERRE_CASE } from './martinGuerre';
 import { PAZZI_CONSPIRACY_CASE } from './pazziConspiracy';
+import { PRINCES_IN_THE_TOWER_CASE } from './princesInTheTower';
+import { KIRK_O_FIELD_CASE } from './kirkOField';
+import { JOAN_OF_ARC_CASE } from './joanOfArc';
+import { IRON_MASK_CASE } from './ironMask';
 import { ALEXANDER_CUP_CASE } from './alexanderCup';
 import { KNIGHTS_TEMPLAR_CASE } from './knightsTemplar';
 
@@ -11,6 +15,10 @@ export {
   CHRISTOPHER_MARLOWE_CASE,
   MARTIN_GUERRE_CASE,
   PAZZI_CONSPIRACY_CASE,
+  PRINCES_IN_THE_TOWER_CASE,
+  KIRK_O_FIELD_CASE,
+  JOAN_OF_ARC_CASE,
+  IRON_MASK_CASE,
   ALEXANDER_CUP_CASE,
   KNIGHTS_TEMPLAR_CASE,
 };
@@ -20,6 +28,10 @@ export const PLAYABLE_CASES: Record<string, CaseDefinition> = {
   [CHRISTOPHER_MARLOWE_CASE.id]: CHRISTOPHER_MARLOWE_CASE,
   [MARTIN_GUERRE_CASE.id]: MARTIN_GUERRE_CASE,
   [PAZZI_CONSPIRACY_CASE.id]: PAZZI_CONSPIRACY_CASE,
+  [PRINCES_IN_THE_TOWER_CASE.id]: PRINCES_IN_THE_TOWER_CASE,
+  [KIRK_O_FIELD_CASE.id]: KIRK_O_FIELD_CASE,
+  [JOAN_OF_ARC_CASE.id]: JOAN_OF_ARC_CASE,
+  [IRON_MASK_CASE.id]: IRON_MASK_CASE,
   [ALEXANDER_CUP_CASE.id]: ALEXANDER_CUP_CASE,
   [KNIGHTS_TEMPLAR_CASE.id]: KNIGHTS_TEMPLAR_CASE,
 };
@@ -28,7 +40,7 @@ export const PLAYABLE_CASE_LIST: CaseDefinition[] = Object.values(PLAYABLE_CASES
 
 /**
  * Season 1: Nights I-X full catalog (Four Books of the Decameron, unnumbered dynamic shelf).
- * Nights I-IV (all four Tier 1 dossiers) are live and playable; Nights V-X appear as upcoming sealed dossiers.
+ * All ten dossiers (4 Tier 1 + 4 Tier 2 + 2 Tier 3) are live and playable.
  */
 export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
   {
@@ -91,7 +103,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1483,
     category: 'crown',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 5,
     weatherTheme: 'sleet',
     bgmTheme: 'crown-chamber',
@@ -104,7 +116,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1567,
     category: 'magistrate',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 6,
     weatherTheme: 'snow',
     bgmTheme: 'magistrate-court',
@@ -117,7 +129,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1431,
     category: 'state',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 7,
     weatherTheme: 'autumn-rain',
     bgmTheme: 'state-tribunal',
@@ -130,7 +142,7 @@ export const SEASON_ONE_CATALOG: CaseCatalogEntry[] = [
     eraYear: 1703,
     category: 'lore',
     difficultyTier: 2,
-    playable: false,
+    playable: true,
     nightNumber: 8,
     weatherTheme: 'sleet',
     bgmTheme: 'chronicle-hall',

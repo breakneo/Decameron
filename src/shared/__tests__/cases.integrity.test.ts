@@ -2,8 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   ALEXANDER_CUP_CASE,
   IDES_OF_MARCH_CASE,
+  IRON_MASK_CASE,
+  JOAN_OF_ARC_CASE,
+  KIRK_O_FIELD_CASE,
   KNIGHTS_TEMPLAR_CASE,
   PLAYABLE_CASE_LIST,
+  PRINCES_IN_THE_TOWER_CASE,
   SEASON_ONE_CATALOG,
 } from '../cases';
 import { AVAILABLE_BGM_URLS } from '../../client/audio/staticVoiceMap';
@@ -624,5 +628,306 @@ describe('Tier 3 Hardcore Dossiers (Nights 9-10) & Lyria BGM Assets', () => {
       const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
       expect(content, `${rel} must contain zero Chinese characters`).not.toMatch(/[\u4e00-\u9fff]/);
     }
+  });
+});
+
+describe('Phase 2B Tier 2 Dossiers (Nights 5-8): Full 8-Gate, 2+1 Bluff, 5-Ending & Voice Verification', () => {
+  interface Tier2Playbook {
+    caseDef: CaseDefinition;
+    bluff1Solo: [string, string]; // W2 single bluff (stays blocked until counter-accused)
+    bluff2Lead: [string, string]; // W1 first bluff
+    bluff3Lead: [string, string]; // W1 second bluff (breaks W1 poise)
+    counterAccuseToW2: [string, string]; // r1: unlocks b_scapegoat & breaks W2 secret + bluff
+    secretOwnerId: string;
+    followUpBTruth: [string, string]; // r2: unlocks b_truth
+    dTruthPair: [string, string]; // r8: unlocks d_truth
+    secretRulePair: [string, string]; // r7: uses locked secret slip
+    extraRulePair: [string, string]; // r4: extra rule for S-rank coverage
+    sourceFile: string;
+  }
+
+  const TIER2_PLAYBOOKS: Tier2Playbook[] = [
+    {
+      caseDef: PRINCES_IN_THE_TOWER_CASE,
+      bluff1Solo: ['k3', 'ev-key'],
+      bluff2Lead: ['t2', 'ev-key'],
+      bluff3Lead: ['t4', 'ev-psalter'],
+      counterAccuseToW2: ['t3', 'ev-warrant'],
+      secretOwnerId: 'brackenbury',
+      followUpBTruth: ['j3', 't3'],
+      dTruthPair: ['j4', 'ev-psalter'],
+      secretRulePair: ['k2', 'k4'],
+      extraRulePair: ['t2', 'j2'],
+      sourceFile: 'src/shared/cases/princesInTheTower.ts',
+    },
+    {
+      caseDef: KIRK_O_FIELD_CASE,
+      bluff1Solo: ['s3', 'ev-ledger'],
+      bluff2Lead: ['p2', 'ev-ledger'],
+      bluff3Lead: ['p4', 'ev-letter'],
+      counterAccuseToW2: ['p3', 'ev-cord'],
+      secretOwnerId: 'steward',
+      followUpBTruth: ['n3', 'p3'],
+      dTruthPair: ['n4', 'ev-letter'],
+      secretRulePair: ['s2', 's4'],
+      extraRulePair: ['p2', 'n2'],
+      sourceFile: 'src/shared/cases/kirkOField.ts',
+    },
+    {
+      caseDef: JOAN_OF_ARC_CASE,
+      bluff1Solo: ['m3', 'ev-abjuration'],
+      bluff2Lead: ['c2', 'ev-abjuration'],
+      bluff3Lead: ['c4', 'ev-boltnote'],
+      counterAccuseToW2: ['c3', 'ev-gownlog'],
+      secretOwnerId: 'manchon',
+      followUpBTruth: ['e3', 'c3'],
+      dTruthPair: ['e4', 'ev-boltnote'],
+      secretRulePair: ['m2', 'm4'],
+      extraRulePair: ['c2', 'e2'],
+      sourceFile: 'src/shared/cases/joanOfArc.ts',
+    },
+    {
+      caseDef: IRON_MASK_CASE,
+      bluff1Solo: ['d3', 'ev-journal'],
+      bluff2Lead: ['sm2', 'ev-dispatch'],
+      bluff3Lead: ['sm4', 'ev-journal'],
+      counterAccuseToW2: ['sm3', 'ev-register'],
+      secretOwnerId: 'dujunca',
+      followUpBTruth: ['g3', 'sm3'],
+      dTruthPair: ['g4', 'ev-dispatch'],
+      secretRulePair: ['d2', 'd4'],
+      extraRulePair: ['sm2', 'g2'],
+      sourceFile: 'src/shared/cases/ironMask.ts',
+    },
+  ];
+
+  it('registers all 4 Tier 2 cases in PLAYABLE_CASE_LIST and aligns SEASON_ONE_CATALOG metadata', () => {
+    const playableIds = new Set(PLAYABLE_CASE_LIST.map((c) => c.id));
+    for (const { caseDef } of TIER2_PLAYBOOKS) {
+      expect(playableIds.has(caseDef.id)).toBe(true);
+      const entry = SEASON_ONE_CATALOG.find((e) => e.id === caseDef.id);
+      expect(entry, `${caseDef.id} missing from SEASON_ONE_CATALOG`).toBeDefined();
+      expect(entry?.playable).toBe(true);
+      expect(entry?.difficultyTier).toBe(2);
+      expect(entry?.eraYear).toBe(caseDef.eraYear);
+      expect(entry?.category).toBe(caseDef.category);
+      expect(entry?.weatherTheme).toBe(caseDef.weatherTheme);
+      expect(entry?.bgmTheme).toBe(caseDef.bgmTheme);
+      expect(caseDef.historicalRecords.length).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('triggers all 3 (2+1) bluffs in a single run, pierces at 0 tapers, and finishes 4/4 truth with >= 3 tapers left for every Night 5-8 case', () => {
+    const BLUNT_BLUFF_REGEX = /\b(lying|bluffing|bluff|guard too high)\b/i;
+
+    for (const pb of TIER2_PLAYBOOKS) {
+      const { caseDef } = pb;
+      const bluffRules = caseDef.contradictions.filter((r) => Boolean(r.bluff));
+      expect(bluffRules, `${caseDef.id} must have 3 bluff rules`).toHaveLength(3);
+
+      const speakerCounts = bluffRules.reduce<Record<string, number>>((acc, r) => {
+        acc[r.speakerNpcId] = (acc[r.speakerNpcId] ?? 0) + 1;
+        return acc;
+      }, {});
+      expect(Object.values(speakerCounts).sort(), `${caseDef.id} must be 2+1 cross-witness bluff`).toEqual([1, 2]);
+
+      for (const r of bluffRules) {
+        const bluffCopy = `${r.bluff!.newSummary} ${r.bluff!.newText} ${r.bluff!.fallbackDialogue} ${r.bluff!.note}`;
+        expect(bluffCopy, `${caseDef.id}:${r.id} bluff copy uses blunt term`).not.toMatch(BLUNT_BLUFF_REGEX);
+      }
+
+      let s = createInitialGameState(caseDef, { initialPhase: 'playing' });
+
+      // 1) Trigger solo witness bluff -> stays guarded on immediate retry (bluff_hold)
+      s = clash(s, pb.bluff1Solo[0], pb.bluff1Solo[1]);
+      expect(s.cutscene?.outcome, `${caseDef.id} bluff #1`).toBe('bluff');
+      expect(s.candles).toBe(9);
+      expect(previewClash(s, pb.bluff1Solo[0], pb.bluff1Solo[1]).outcome).toBe('bluff_hold');
+
+      // 2) Trigger lead witness bluff #2
+      s = clash(s, pb.bluff2Lead[0], pb.bluff2Lead[1]);
+      expect(s.cutscene?.outcome, `${caseDef.id} bluff #2`).toBe('bluff');
+      expect(s.candles).toBe(8);
+
+      // 3) Trigger lead witness bluff #3 (breaks lead witness poise)
+      s = clash(s, pb.bluff3Lead[0], pb.bluff3Lead[1]);
+      expect(s.cutscene?.outcome, `${caseDef.id} bluff #3`).toBe('bluff');
+      expect(s.bluffedRuleIds).toHaveLength(3);
+      expect(s.candles).toBe(7);
+
+      // 4) Pierce lead witness bluff #2 for 0 tapers -> proves A
+      s = clash(s, pb.bluff2Lead[0], pb.bluff2Lead[1]);
+      expect(s.cutscene?.outcome).toBe('hit');
+      expect(s.cutscene?.piercedBluff).toBe(true);
+      expect(s.candles).toBe(7);
+      expect(factStatus(s, 'A')).toBe('proven');
+
+      // 5) Counter-accuse W2 -> unlocks locked secret slip & shatters W2 bluff guard
+      s = clash(s, pb.counterAccuseToW2[0], pb.counterAccuseToW2[1]);
+      expect(s.cutscene?.outcome).toBe('hit');
+      expect(s.npcs.find((n) => n.id === pb.secretOwnerId)!.secretUnlocked).toBe(true);
+      expect(s.candles).toBe(6);
+
+      // 6) Pierce W2 bluff #1 for 0 tapers -> proves C
+      s = clash(s, pb.bluff1Solo[0], pb.bluff1Solo[1]);
+      expect(s.cutscene?.outcome).toBe('hit');
+      expect(s.cutscene?.piercedBluff).toBe(true);
+      expect(s.candles).toBe(6);
+      expect(factStatus(s, 'C')).toBe('proven');
+
+      // 7) Follow-up counter-accusation -> proves B
+      s = clash(s, pb.followUpBTruth[0], pb.followUpBTruth[1]);
+      expect(s.cutscene?.outcome).toBe('hit');
+      expect(factStatus(s, 'B')).toBe('proven');
+      expect(s.candles).toBe(5);
+
+      // 8) Third witness relic contradiction -> proves D
+      s = clash(s, pb.dTruthPair[0], pb.dTruthPair[1]);
+      expect(s.cutscene?.outcome).toBe('hit');
+      expect(factStatus(s, 'D')).toBe('proven');
+      expect(s.candles).toBe(4);
+      expect(s.candles).toBeGreaterThanOrEqual(3);
+
+      const end = resolveVerdict(s, {
+        A: 'a_truth',
+        B: 'b_truth',
+        C: 'c_truth',
+        D: 'd_truth',
+      });
+      expect(end.ending?.id).toBe('truth');
+      expect(end.ending?.truthCount).toBe(4);
+    }
+  });
+
+  it('proves all 5 endings are genuinely reachable and skipping any single witness blocks 4/4 truth across Nights 5-8', () => {
+    for (const pb of TIER2_PLAYBOOKS) {
+      const { caseDef } = pb;
+      const base = createInitialGameState(caseDef, { initialPhase: 'playing' });
+
+      // 1. sealed
+      const sealed = resolveVerdict(base, {
+        A: 'a_official',
+        B: 'b_official',
+        C: 'c_official',
+        D: 'd_official',
+      });
+      expect(sealed.ending?.id, `${caseDef.id} sealed`).toBe('sealed');
+
+      // 2. scapegoat
+      const sScape = clash(base, pb.counterAccuseToW2[0], pb.counterAccuseToW2[1]);
+      expect(sScape.unlockedVersionIds).toContain('b_scapegoat');
+      const scapegoat = resolveVerdict(sScape, {
+        A: 'a_official',
+        B: 'b_scapegoat',
+        C: 'c_official',
+        D: 'd_official',
+      });
+      expect(scapegoat.ending?.id, `${caseDef.id} scapegoat`).toBe('scapegoat');
+
+      // 3. curved (prove >= 2 truths via non-bluff rules, sign all official)
+      let sCurved = clash(base, pb.extraRulePair[0], pb.extraRulePair[1]); // a_truth
+      sCurved = clash(sCurved, pb.dTruthPair[0], pb.dTruthPair[1]); // d_truth
+      expect(factStatus(sCurved, 'A')).toBe('proven');
+      expect(factStatus(sCurved, 'D')).toBe('proven');
+      const curved = resolveVerdict(sCurved, {
+        A: 'a_official',
+        B: 'b_official',
+        C: 'c_official',
+        D: 'd_official',
+      });
+      expect(curved.ending?.id, `${caseDef.id} curved`).toBe('curved');
+
+      // 4. partial
+      const partial = resolveVerdict(sCurved, {
+        A: 'a_truth',
+        B: DOUBT,
+        C: DOUBT,
+        D: 'd_truth',
+      });
+      expect(partial.ending?.id, `${caseDef.id} partial`).toBe('partial');
+
+      // 5. truth (Rank S with >= 6 rules & >= 2 candles)
+      let sTruth = clash(base, pb.counterAccuseToW2[0], pb.counterAccuseToW2[1]); // r1 (unlocks W2 secret)
+      sTruth = clash(sTruth, pb.followUpBTruth[0], pb.followUpBTruth[1]); // r2 -> b_truth
+      sTruth = clash(sTruth, pb.extraRulePair[0], pb.extraRulePair[1]); // r4 -> a_truth
+      sTruth = clash(sTruth, pb.secretRulePair[0], pb.secretRulePair[1]); // r7 -> c_truth
+      sTruth = clash(sTruth, pb.dTruthPair[0], pb.dTruthPair[1]); // r8 -> d_truth
+      sTruth = clash(sTruth, pb.bluff1Solo[0], pb.bluff1Solo[1]); // r6 -> already broken guard, hits directly
+      expect(sTruth.usedRuleIds.length).toBeGreaterThanOrEqual(6);
+      expect(sTruth.candles).toBeGreaterThanOrEqual(2);
+      const truth = resolveVerdict(sTruth, {
+        A: 'a_truth',
+        B: 'b_truth',
+        C: 'c_truth',
+        D: 'd_truth',
+      });
+      expect(truth.ending?.id, `${caseDef.id} truth`).toBe('truth');
+      expect(truth.ending?.gradeCode, `${caseDef.id} S rank`).toBe('S');
+
+      // Gate 3 under actual Tier 2 rules as well
+      for (const skippedNpc of caseDef.npcs) {
+        let sSkip = createInitialGameState(caseDef, { initialPhase: 'playing' });
+        sSkip.candles = 30;
+        let moved = true;
+        while (moved) {
+          moved = false;
+          const lockedIds = new Set(sSkip.slips.filter((x) => x.locked).map((x) => x.id));
+          for (const r of caseDef.contradictions) {
+            if (r.speakerNpcId === skippedNpc.id) continue;
+            if (sSkip.usedRuleIds.includes(r.id)) continue;
+            if (lockedIds.has(r.pair[0]) || lockedIds.has(r.pair[1])) continue;
+            if ((r.requiresRules ?? []).some((req) => !sSkip.usedRuleIds.includes(req))) continue;
+            const prev = previewClash(sSkip, r.pair[0], r.pair[1]).outcome;
+            if (prev === 'bluff_hold') continue;
+            sSkip = clash(sSkip, r.pair[0], r.pair[1]);
+            moved = true;
+          }
+        }
+        const provenCount = caseDef.facts.filter((f) => factStatus(sSkip, f.id) === 'proven').length;
+        expect(
+          provenCount,
+          `${caseDef.id}: skipping ${skippedNpc.id} must not allow 4/4 truth`
+        ).toBeLessThan(4);
+      }
+    }
+  });
+
+  it('keeps all 4 Tier 2 source files free of Chinese characters and registers distinct 3.8 TTS voices for all 12 witnesses', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const voiceUrl = pathToFileURL(path.resolve(process.cwd(), 'scripts/gen_voices_38.mjs')).href;
+    const voiceMod = (await import(/* @vite-ignore */ voiceUrl)) as {
+      ROLE_ACTING: Record<string, { voice: string; direction: string }>;
+      buildVoiceJobsForCase: (
+        c: CaseDefinition,
+        v: Record<string, string>,
+        cut: Record<string, string>
+      ) => Array<{ track: string; voice: string; spoken: string }>;
+    };
+
+    const allTier2Voices = new Set<string>();
+    for (const pb of TIER2_PLAYBOOKS) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), pb.sourceFile), 'utf8');
+      expect(content, `${pb.sourceFile} must contain zero Chinese characters`).not.toMatch(/[\u4e00-\u9fff]/);
+
+      const caseVoices = new Set<string>();
+      for (const npc of pb.caseDef.npcs) {
+        const acting = voiceMod.ROLE_ACTING[npc.id];
+        expect(acting, `Missing ROLE_ACTING entry for ${npc.id}`).toBeDefined();
+        expect(acting.direction.length).toBeGreaterThan(20);
+        caseVoices.add(acting.voice);
+        allTier2Voices.add(acting.voice);
+      }
+      expect(caseVoices.size, `${pb.caseDef.id} witnesses must have 3 distinct voices`).toBe(3);
+
+      const jobs = voiceMod.buildVoiceJobsForCase(pb.caseDef, {}, {});
+      expect(jobs.filter((j) => j.track === 'character')).toHaveLength(39);
+      expect(jobs.filter((j) => j.track === 'narrator')).toHaveLength(11);
+      for (const j of jobs) {
+        expect(j.spoken.split(/\s+/).length).toBeGreaterThanOrEqual(5);
+      }
+    }
+    expect(allTier2Voices.size).toBe(12);
   });
 });
