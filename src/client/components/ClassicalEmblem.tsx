@@ -162,7 +162,7 @@ export const RelicSeal: React.FC<{ artKey: string; src?: string; title?: string 
           src={src}
           alt={title ?? 'Physical Relic'}
           className="dec-relic-art-img"
-          loading="lazy"
+          loading="eager"
           decoding="async"
           onError={() => setFailedSrc(src ?? null)}
         />

@@ -237,7 +237,7 @@ function safeDisconnect(nodes: (AudioNode | null | undefined)[]) {
   }
 }
 
-class DecameronSoundEngine {
+export class DecameronSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private master: GainNode | null = null;
@@ -247,6 +247,7 @@ class DecameronSoundEngine {
   private noiseBuf: AudioBuffer | null = null;
   private pluckCache = new Map<string, AudioBuffer>();
   private bgmCache = new Map<string, AudioBuffer>();
+  private bgmInFlight = new Map<string, Promise<AudioBuffer | null>>();
   private bgmSrc: AudioBufferSourceNode | null = null;
   private activeVoiceSrc: AudioBufferSourceNode | null = null;
   private timer: number | null = null;
@@ -536,11 +537,24 @@ class DecameronSoundEngine {
     if (!ctx || !this.musicBus) return;
     const staticUrl = (caseId ? CASE_BGM_URLS[caseId] : undefined) ?? AVAILABLE_BGM_URLS[theme];
     const bgmKey = staticUrl ?? `${theme}:${cue}`;
+
+    // When a case shares a single static BGM track across opening -> play -> ending,
+    // keep the active playback or in-flight load seamless without stopping or re-fetching.
+    if (
+      staticUrl &&
+      this.currentBgmKey === staticUrl &&
+      (this.bgmSrc !== null || this.bgmInFlight.has(staticUrl))
+    ) {
+      this.cue = cue;
+      this.theme = theme;
+      return;
+    }
+
     if (
       this.cue === cue &&
       this.theme === theme &&
       this.currentBgmKey === bgmKey &&
-      (this.timer !== null || this.bgmSrc)
+      (this.timer !== null || this.bgmSrc !== null)
     ) {
       return;
     }
@@ -559,7 +573,7 @@ class DecameronSoundEngine {
     if (staticUrl && typeof fetch !== 'undefined') {
       void this.tryStartStaticBgm(staticUrl, seq).then((ok) => {
         if (!ok && this.bgmSeq === seq && this.cue !== null) {
-          this.startProceduralBgm(cue, theme);
+          this.startProceduralBgm(this.cue, this.theme ?? theme);
         }
       });
       return;
@@ -567,17 +581,41 @@ class DecameronSoundEngine {
     this.startProceduralBgm(cue, theme);
   }
 
+  private loadStaticBgmBuffer(url: string): Promise<AudioBuffer | null> {
+    const cached = this.bgmCache.get(url);
+    if (cached) return Promise.resolve(cached);
+
+    const existing = this.bgmInFlight.get(url);
+    if (existing) return existing;
+
+    if (!this.ctx || typeof fetch === 'undefined') return Promise.resolve(null);
+
+    const pending = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) return null;
+        const arr = await resp.arrayBuffer();
+        if (!this.ctx) return null;
+        const decoded = await this.ctx.decodeAudioData(arr.slice(0));
+        this.bgmCache.set(url, decoded);
+        return decoded;
+      } catch {
+        return null;
+      } finally {
+        this.bgmInFlight.delete(url);
+      }
+    })();
+
+    this.bgmInFlight.set(url, pending);
+    return pending;
+  }
+
   private async tryStartStaticBgm(url: string, seq: number): Promise<boolean> {
     if (!this.ctx || !this.musicBus) return false;
     try {
-      let buf = this.bgmCache.get(url);
-      if (!buf) {
-        const resp = await fetch(url);
-        if (!resp.ok || this.bgmSeq !== seq) return false;
-        buf = await this.ctx.decodeAudioData((await resp.arrayBuffer()).slice(0));
-        this.bgmCache.set(url, buf);
-      }
-      if (this.bgmSeq !== seq || !this.ctx || !this.musicBus) return false;
+      const buf = await this.loadStaticBgmBuffer(url);
+      if (!buf || this.bgmSeq !== seq || !this.ctx || !this.musicBus) return false;
+      this.stopBgmFile();
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
@@ -632,6 +670,7 @@ class DecameronSoundEngine {
     this.timer = null;
     this.cue = null;
     this.theme = null;
+    this.currentBgmKey = null;
     this.stopBgmFile();
     if (this.ctx && this.musicBus) {
       this.musicBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.3);

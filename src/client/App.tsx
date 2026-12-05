@@ -99,6 +99,7 @@ export const App: React.FC = () => {
   const [sourcesCaseId, setSourcesCaseId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [mobileReaderCollapsed, setMobileReaderCollapsed] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<string>(
     () => getCaseById('ides-of-march').npcs[0].id
@@ -459,6 +460,7 @@ export const App: React.FC = () => {
   );
 
   const handlePickCard = (id: string, locked?: boolean, silentVoice = false) => {
+    setMobileReaderCollapsed(false);
     setState((s) => ({ ...s, focusedCardId: id }));
     if (locked) {
       soundEngine.playWaxSeal();
@@ -837,13 +839,15 @@ export const App: React.FC = () => {
           <div className="npc-info">
             <div className="npc-name">
               <strong>{n.name}</strong>
+            </div>
+            <div className="npc-meta-row">
+              <div className="npc-title">{n.title}</div>
               {n.confessed ? (
                 <span className="confess-seal">Confessed</span>
               ) : (
                 <span className={`mood-tag ${n.mood}`}>{MOOD_LABELS[n.mood]}</span>
               )}
             </div>
-            <div className="npc-title">{n.title}</div>
             {renderMeters(n)}
           </div>
         </div>
@@ -1080,6 +1084,7 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="btn-ghost sm mobile-only"
+                data-tour="notes-toggle"
                 onClick={() => setNotesOpen(true)}
                 title="Open Chronicler's Ledger"
               >
@@ -1100,7 +1105,9 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className={`btn-ghost sm ${
-                  provenCount === state.caseDef.facts.length ? 'active-tool' : ''
+                  provenCount === state.caseDef.facts.length || state.candles === 0
+                    ? 'active-tool dock-verdict-ready'
+                    : ''
                 }`}
                 onClick={() => {
                   voiceEngine.stop();
@@ -1154,6 +1161,7 @@ export const App: React.FC = () => {
                   mood="calm"
                   name={n.name}
                   size="md"
+                  preloadAllMoods={false}
                 />
                 <div className="cast-meta">
                   <strong>{n.name}</strong>
@@ -1174,7 +1182,7 @@ export const App: React.FC = () => {
                     <div className="rel-card" key={fig.id}>
                       {figArt && (
                         <div className="rel-avatar">
-                          <img src={figArt} alt={fig.name} draggable={false} loading="lazy" />
+                          <img src={figArt} alt={fig.name} draggable={false} loading="eager" />
                         </div>
                       )}
                       <div className="rel-meta">
@@ -1431,11 +1439,29 @@ export const App: React.FC = () => {
 
             {/* DUAL FULL-QUOTE FOCUS STATEMENT BAR (with GlossText + Voice Replay) */}
             <div
-              className={`reader focus-statement-bar ${readerEntries.length >= 2 ? 'dual' : ''}`}
+              className={`reader focus-statement-bar ${readerEntries.length >= 2 ? 'dual' : ''} ${
+                readerEntries.length > 0 ? 'has-entries' : 'is-empty'
+              } ${mobileReaderCollapsed ? 'mob-collapsed' : ''}`}
               data-tour="reader"
             >
               {readerEntries.length > 0 ? (
-                <div className="reader-stack">
+                <>
+                  <div className="reader-mob-bar mobile-only">
+                    <span className="reader-mob-summary">
+                      {readerEntries.length >= 2
+                        ? `Comparing 2 Sworn Statements`
+                        : readerEntries[0]?.label ?? 'Selected Statement'}
+                    </span>
+                    <button
+                      type="button"
+                      className="reader-mob-toggle"
+                      aria-expanded={!mobileReaderCollapsed}
+                      onClick={() => setMobileReaderCollapsed((c) => !c)}
+                    >
+                      {mobileReaderCollapsed ? 'Expand' : 'Hide'}
+                    </button>
+                  </div>
+                  <div className="reader-stack">
                   {readerEntries.map((entry, idx) => {
                     const isPrev = readerEntries.length >= 2 && idx === 0;
                     const isSelectedCard = state.selectedIds.includes(entry.id);
@@ -1533,7 +1559,8 @@ export const App: React.FC = () => {
                       </div>
                     );
                   })}
-                </div>
+                  </div>
+                </>
               ) : (
                 <span className="reader-empty">
                   Select any two cards to compare full sworn text side by side and hear original
@@ -1617,19 +1644,17 @@ export const App: React.FC = () => {
             </div>
           </main>
 
+          {notesOpen && (
+            <div
+              className="notes-backdrop"
+              aria-hidden="true"
+              onClick={() => setNotesOpen(false)}
+            />
+          )}
           {notesPanel}
 
           {/* FIXED BOTTOM CONFRONTATION DOCK */}
           <div className="dock" data-tour="dock">
-            <button
-              type="button"
-              className="btn-ghost sm mobile-only notes-toggle"
-              data-tour="notes-toggle"
-              onClick={() => setNotesOpen(true)}
-            >
-              Ledger {provenCount}/{state.caseDef.facts.length}
-            </button>
-
             <div className="dock-slots">
               {[0, 1].map((slotIdx) => {
                 const id = state.selectedIds[slotIdx];
@@ -1675,11 +1700,20 @@ export const App: React.FC = () => {
             <div className="dock-clash-wrap">
               <button
                 type="button"
-                className="btn-primary"
+                className="btn-primary dock-confront-btn"
                 disabled={state.selectedIds.length < 2 || state.candles <= 0}
                 onClick={handleConfront}
               >
-                {preview?.outcome === 'repeat' ? 'Press Again' : 'Confront'}
+                <span>{preview?.outcome === 'repeat' ? 'Press Again' : 'Confront'}</span>
+                {state.selectedIds.length === 2 && (
+                  <span className={`dock-cost-inline ${watchInfo.urgent ? 'urgent' : ''}`}>
+                    {preview?.outcome === 'repeat'
+                      ? '0 Tapers'
+                      : tierRules.missCandleCost > 1
+                        ? '1 Taper · Miss 2'
+                        : '1 Taper'}
+                  </span>
+                )}
               </button>
               {state.selectedIds.length === 2 && (
                 <span className={`dock-cost-hint ${watchInfo.urgent ? 'urgent' : ''}`}>
@@ -1694,7 +1728,7 @@ export const App: React.FC = () => {
 
             <button
               type="button"
-              className={`btn-ghost ${
+              className={`btn-ghost dock-verdict-btn ${
                 provenCount === state.caseDef.facts.length || state.candles === 0
                   ? 'dock-verdict-ready'
                   : ''

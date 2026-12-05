@@ -33,6 +33,8 @@ export const VerdictDesk: React.FC<{
   );
 
   const verdictBg = getVerdictArt(state.caseDef.id);
+  const provenCount = facts.filter((f) => factStatus(state, f.id) === 'proven').length;
+  const showEarlySealNotice = provenCount === 0 && state.candles > 0;
 
   return (
     <section className="verdict">
@@ -103,6 +105,14 @@ export const VerdictDesk: React.FC<{
           );
         })}
       </ol>
+
+      {showEarlySealNotice && (
+        <div className="verdict-early-warning" role="alert">
+          <strong>Notice:</strong> You still hold {state.candles} burning{' '}
+          {state.candles === 1 ? 'wax taper' : 'wax tapers'} and have not yet proven any core
+          truth. Return to the bench to cross-examine witnesses, or seal the official record early.
+        </div>
+      )}
 
       <div className="verdict-actions">
         {state.candles > 0 && (

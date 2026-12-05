@@ -9,7 +9,7 @@ import {
 import { Portrait } from './Portrait';
 
 /** Progressive typewriter reveal for courtroom dialogue */
-export function useTypewriter(text: string, speed = 22) {
+export function useTypewriter(text: string, speed = 14) {
   const [n, setN] = useState(0);
   useEffect(() => {
     setN(0);
@@ -100,10 +100,23 @@ export const Cutscene: React.FC<{
   const chainedConfessionNpc =
     confessedNpc && confessedNpc.id !== cut.speakerNpcId ? confessedNpc : null;
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     voiceEngine.stop();
     onClose();
-  };
+  }, [onClose]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (done) handleClose();
+        else finish();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [done, finish, handleClose]);
 
   return (
     <div

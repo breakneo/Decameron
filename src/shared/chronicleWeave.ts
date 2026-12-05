@@ -265,18 +265,10 @@ function normalizeClauseText(raw: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-function lowerInitialIfSafe(sentence: string): string {
+function capitalizeInitial(sentence: string): string {
   const trimmed = sentence.trim();
   if (!trimmed) return trimmed;
-  // Preserve proper nouns and titles at start of clauses (e.g., Brutus, Caesar, Joan, Sir, Dr., Lord, Governor, Bishop)
-  if (
-    /^(Brutus|Caesar|Antony|Faberius|Trebonius|Mistress|Frizer|Nicholas|Skeres|Poley|Marlowe|Arnaud|Bertrande|Pierre|Captain|Bagnone|Archbishop|Deacon|Sir|Edward|Constable|Dr\.|French|Lord|Lady|Darnley|Joan|English|Chief|Bishop|Saint-Mars|Parish|Father|Lieutenant|Iollas|Cassander|Perdiccas|Philip|Grand|Defector|Royal|De|Keeper|Floyran|The Vestal|The Queen)\b/.test(
-      trimmed
-    )
-  ) {
-    return trimmed;
-  }
-  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
 function fallbackDoubtClause(question: string): string {
@@ -459,11 +451,11 @@ export function weaveChronicleEntry(state: GameState): WovenChronicle {
     if (kind === 'truth' && pickedVersion) {
       const clause = normalizeClauseText(pickedVersion.text);
       prose = `${TRUTH_LEADS[leadSlot]} ${clause}`;
-      cardSnippet = clause;
+      cardSnippet = capitalizeInitial(clause);
     } else if (kind === 'scapegoat' && pickedVersion) {
       const clause = normalizeClauseText(pickedVersion.text);
       prose = `${SCAPEGOAT_LEADS[leadSlot]} ${clause}`;
-      cardSnippet = `Writ of blame: ${lowerInitialIfSafe(clause)}`;
+      cardSnippet = `Writ of blame: ${capitalizeInitial(clause)}`;
     } else if (kind === 'official' && pickedVersion) {
       const clause = normalizeClauseText(pickedVersion.text);
       const lead = truthProven
@@ -471,13 +463,13 @@ export function weaveChronicleEntry(state: GameState): WovenChronicle {
         : OFFICIAL_UNPROVEN_LEADS[leadSlot];
       prose = `${lead} ${clause}`;
       cardSnippet = truthProven
-        ? `Veiled by prudence: ${lowerInitialIfSafe(clause)}`
-        : `Entered as official record: ${lowerInitialIfSafe(clause)}`;
+        ? `Veiled by prudence: ${capitalizeInitial(clause)}`
+        : `Entered as official record: ${capitalizeInitial(clause)}`;
     } else {
       const doubtClause =
         rubric.doubtClauses[fact.id] ?? fallbackDoubtClause(fact.question);
       prose = `${DOUBT_LEADS[leadSlot]} ${doubtClause}.`;
-      cardSnippet = `Non liquet — unresolved: ${doubtClause}.`;
+      cardSnippet = `Left unresolved: ${capitalizeInitial(doubtClause)}.`;
     }
 
     const stanceBadge =

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { InitResponse } from '../../shared/apiTypes';
 import { weaveChronicleEntry } from '../../shared/chronicleWeave';
+import { resolveEndingBodyDisplay } from '../../shared/shareCard';
 import type { GameState } from '../../shared/types';
 import { getCaseCoverArt, getEndingArt } from '../art';
 import { resolveEndingVoiceKey, voiceEngine } from '../audio/voiceEngine';
@@ -51,6 +53,18 @@ export const EndingScreen: React.FC<{
   const [cardNotice, setCardNotice] = useState<string | null>(null);
 
   const chronicle = useMemo(() => weaveChronicleEntry(state), [state]);
+  const endingBodyDisplay = useMemo(() => resolveEndingBodyDisplay(state), [state]);
+
+  useEffect(() => {
+    if (!cardPreview || typeof window === 'undefined') return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setCardPreview(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [cardPreview]);
 
   const endingSpeechId = `ending-${state.caseDef.id}-${e.id}`;
   const endingIdKey = resolveEndingVoiceKey(state.caseDef.id, e.id);
@@ -162,7 +176,7 @@ export const EndingScreen: React.FC<{
           )}
         </div>
 
-        <p className="reveal r1">{e.body}</p>
+        <p className="reveal r1">{endingBodyDisplay}</p>
         <p className="reveal r2 ending-after">{e.aftermath}</p>
 
         {/* Personalized Chronicle Entry — Real-time Western Archival Manuscript */}
@@ -328,58 +342,67 @@ export const EndingScreen: React.FC<{
         </div>
       </div>
 
-      {/* High-Resolution 9:16 Ex Libris Archival Poster Preview Modal */}
-      {cardPreview && (
-        <div
-          className="modal verdict-card-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Archival Poster Preview"
-          onClick={() => setCardPreview(null)}
-        >
-          <div className="modal-box verdict-card-modal-box" onClick={(ev) => ev.stopPropagation()}>
-            <div className="modal-head">
-              <h3>Ex Libris Archival Poster (9:16)</h3>
-              <button
-                type="button"
-                className="btn-ghost sm"
-                onClick={() => setCardPreview(null)}
+      {/* High-Resolution 9:16 Ex Libris Archival Poster Preview Modal (Portaled above sticky topbar) */}
+      {cardPreview &&
+        (() => {
+          const modalNode = (
+            <div
+              className="modal verdict-card-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Archival Poster Preview"
+              onClick={() => setCardPreview(null)}
+            >
+              <div
+                className="modal-box verdict-card-modal-box"
+                onClick={(ev) => ev.stopPropagation()}
               >
-                Close
-              </button>
+                <div className="modal-head">
+                  <h3>Ex Libris Archival Poster (9:16)</h3>
+                  <button
+                    type="button"
+                    className="btn-ghost sm"
+                    onClick={() => setCardPreview(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+                <p className="modal-intro">
+                  Your 9:16 Ex Libris verdict poster is rendered offline. Click Download PNG below,
+                  or long-press / right-click the poster to save and share.
+                </p>
+                <div className="verdict-card-preview-frame">
+                  <img
+                    src={cardPreview.dataUrl}
+                    alt={`Decameron Ex Libris Archival Poster — ${chronicle.caseTitle}`}
+                  />
+                </div>
+                <div className="verdict-card-modal-actions">
+                  <a
+                    href={cardPreview.dataUrl}
+                    download={cardPreview.filename}
+                    className="btn-primary sm"
+                    onClick={() =>
+                      setCardPreview((cur) => (cur ? { ...cur, downloaded: true } : cur))
+                    }
+                  >
+                    {cardPreview.downloaded ? 'Download PNG Again' : 'Download PNG'}
+                  </a>
+                  <button
+                    type="button"
+                    className="btn-ghost sm"
+                    onClick={() => setCardPreview(null)}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
             </div>
-            <p className="modal-intro">
-              Your 9:16 Ex Libris verdict poster is rendered offline. Click Download PNG below, or
-              long-press / right-click the poster to save and share.
-            </p>
-            <div className="verdict-card-preview-frame">
-              <img
-                src={cardPreview.dataUrl}
-                alt={`Decameron Ex Libris Archival Poster — ${chronicle.caseTitle}`}
-              />
-            </div>
-            <div className="verdict-card-modal-actions">
-              <a
-                href={cardPreview.dataUrl}
-                download={cardPreview.filename}
-                className="btn-primary sm"
-                onClick={() =>
-                  setCardPreview((cur) => (cur ? { ...cur, downloaded: true } : cur))
-                }
-              >
-                {cardPreview.downloaded ? 'Download PNG Again' : 'Download PNG'}
-              </a>
-              <button
-                type="button"
-                className="btn-ghost sm"
-                onClick={() => setCardPreview(null)}
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          );
+          return typeof document !== 'undefined'
+            ? createPortal(modalNode, document.body)
+            : modalNode;
+        })()}
     </section>
   );
 };

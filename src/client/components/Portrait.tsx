@@ -11,6 +11,8 @@ export interface PortraitProps {
   name: string;
   size?: 'sm' | 'md' | 'lg';
   reacting?: boolean;
+  /** When false (e.g., on Briefing), renders only the active mood portrait for instant first-frame decode. */
+  preloadAllMoods?: boolean;
 }
 
 /**
@@ -24,6 +26,7 @@ export const Portrait: React.FC<PortraitProps> = ({
   name,
   size = 'md',
   reacting,
+  preloadAllMoods = true,
 }) => {
   const [pulse, setPulse] = useState(false);
   const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
@@ -47,6 +50,7 @@ export const Portrait: React.FC<PortraitProps> = ({
 
   const activeUrl = getWitnessPortrait(caseId, witnessId, mood);
   const hasAnyValid = Boolean(activeUrl && !failedUrls[activeUrl]);
+  const moodsToRender = preloadAllMoods ? MOODS : [mood];
 
   return (
     <div
@@ -55,7 +59,7 @@ export const Portrait: React.FC<PortraitProps> = ({
     >
       <div className="portrait-inner">
         {hasAnyValid ? (
-          MOODS.map((m) => {
+          moodsToRender.map((m) => {
             const url = getWitnessPortrait(caseId, witnessId, m);
             if (!url || failedUrls[url]) return null;
             return (
@@ -65,7 +69,7 @@ export const Portrait: React.FC<PortraitProps> = ({
                 alt=""
                 draggable={false}
                 className={m === mood ? 'on' : ''}
-                loading={m === 'calm' ? 'eager' : 'lazy'}
+                loading={m === mood || m === 'calm' ? 'eager' : 'lazy'}
                 decoding="async"
                 onError={() =>
                   setFailedUrls((prevMap) =>

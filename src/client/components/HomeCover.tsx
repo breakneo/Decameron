@@ -25,6 +25,14 @@ interface HomeCoverProps {
   onOpenSettings: () => void;
 }
 
+/** Show the secondary selected-dossier strip only when browsing a dossier other than the featured recommendation. */
+export function shouldShowSelectedActionStrip(
+  selectedCaseId: string,
+  recommendedCaseId: string
+): boolean {
+  return selectedCaseId !== recommendedCaseId;
+}
+
 /**
  * Full-bleed Illuminated Manuscript & Candlelit Library home shelf:
  * - Full-viewport oil-painting cover + atmospheric weather overlay
@@ -237,28 +245,30 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
           </div>
         </div>
 
-        {/* Selected Shelf Case Primary Action Strip */}
-        <div className="home-actions">
-          <button
-            type="button"
-            className="btn-primary btn-lg home-start-btn"
-            onClick={(e) => onStartCase(e, selectedCase.id)}
-          >
-            Open Dossier · {selectedCase.title}
-          </button>
-          <div className="home-actions-sub">
-            <span className={`briefing-tier-badge tier-${selectedTier.tier}`}>
-              {selectedTier.shortLabel} · {selectedTier.title}
-            </span>
+        {/* Selected Shelf Case Primary Action Strip (shown only when browsing another dossier) */}
+        {shouldShowSelectedActionStrip(selectedCase.id, recommendedCase.id) && (
+          <div className="home-actions">
             <button
               type="button"
-              className="btn-ghost sm"
-              onClick={() => onOpenSources(selectedCase.id)}
+              className="btn-primary btn-lg home-start-btn"
+              onClick={(e) => onStartCase(e, selectedCase.id)}
             >
-              Sources
+              Open Dossier · {selectedCase.title}
             </button>
+            <div className="home-actions-sub">
+              <span className={`briefing-tier-badge tier-${selectedTier.tier}`}>
+                {selectedTier.shortLabel} · {selectedTier.title}
+              </span>
+              <button
+                type="button"
+                className="btn-ghost sm"
+                onClick={() => onOpenSources(selectedCase.id)}
+              >
+                Sources
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Four Equal Books Shelf (All 10 Dossiers Open) */}
         <div className="home-shelf">
@@ -275,12 +285,11 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
                   title={cat.desc}
                   onClick={() => handleSelectBook(cat.id)}
                 >
-                  <span className="tab-roman">{cat.emblem}</span>
                   <strong>{cat.label}</strong>
                   {count > 0 && (
-                    <sup className="tab-new-dot" aria-label={`${count} open dossiers`}>
+                    <span className="tab-count-pill" aria-label={`${count} open dossiers`}>
                       {count}
-                    </sup>
+                    </span>
                   )}
                 </button>
               );

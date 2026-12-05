@@ -526,6 +526,116 @@ function drawCrimsonWaxSeal(
   ctx.restore();
 }
 
+function drawArchivalJudgmentCartouche(
+  ctx: CanvasRenderingContext2D,
+  doc: WovenChronicle,
+  palette: CarrierPalette,
+  x: number,
+  topY: number,
+  bottomLimitY: number,
+  w: number
+) {
+  const availH = bottomLimitY - topY;
+  if (availH < 96) return;
+
+  ctx.save();
+  const padX = 34;
+  const textMaxW = w - padX * 2;
+  const compact = availH < 215;
+  const fontSize = compact ? 18 : 22;
+  const lineH = compact ? 25 : 32;
+
+  ctx.font = `italic ${fontSize}px ${SERIF_STACK}`;
+  const colophonLines = wrapEnglishLines(
+    (t) => ctx.measureText(t).width,
+    doc.colophon,
+    textMaxW
+  );
+
+  const headerH = compact ? 32 : 42;
+  const footerH = compact ? 26 : 36;
+  const bodyH = colophonLines.length * lineH;
+  const desiredH = headerH + bodyH + footerH + (compact ? 22 : 34);
+  const boxH = Math.min(availH - 8, Math.max(compact ? 112 : 168, desiredH));
+  const boxY = topY + Math.round((availH - boxH) / 2);
+
+  // Subtle tinted parchment cartouche with double gilt-ultramarine border
+  drawRoundedRect(ctx, x, boxY, w, boxH, 10);
+  ctx.fillStyle = 'rgba(255, 250, 238, 0.56)';
+  ctx.fill();
+  ctx.strokeStyle = palette.borderInner;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  drawRoundedRect(ctx, x + 6, boxY + 6, w - 12, boxH - 12, 7);
+  ctx.strokeStyle = palette.ruleColor;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const cx = x + w / 2;
+  const ruleY = boxY + (compact ? 24 : 30);
+
+  // Ornamental gilt fleuron header rule
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `700 ${compact ? 12 : 14}px ${SANS_STACK}`;
+  const kicker = 'ARCHIVAL JUDGMENT NOTE';
+  const kickerW = ctx.measureText(kicker).width;
+  const lineGap = kickerW / 2 + 22;
+
+  ctx.strokeStyle = palette.gilt;
+  ctx.lineWidth = 1.2;
+  if (cx - lineGap > x + padX) {
+    ctx.beginPath();
+    ctx.moveTo(x + padX, ruleY);
+    ctx.lineTo(cx - lineGap, ruleY);
+    ctx.moveTo(cx + lineGap, ruleY);
+    ctx.lineTo(x + w - padX, ruleY);
+    ctx.stroke();
+  }
+
+  // Gilt diamond fleurons flanking kicker
+  const drawDiamond = (dx: number, dy: number, r: number) => {
+    ctx.fillStyle = palette.gilt;
+    ctx.beginPath();
+    ctx.moveTo(dx, dy - r);
+    ctx.lineTo(dx + r, dy);
+    ctx.lineTo(dx, dy + r);
+    ctx.lineTo(dx - r, dy);
+    ctx.closePath();
+    ctx.fill();
+  };
+  drawDiamond(cx - lineGap + 8, ruleY, 4);
+  drawDiamond(cx + lineGap - 8, ruleY, 4);
+
+  ctx.fillStyle = palette.ultramarine;
+  ctx.fillText(kicker, cx, ruleY);
+
+  // Full untruncated colophon prose centered neatly inside the cartouche
+  const contentTop = boxY + headerH + (compact ? 6 : 12);
+  const contentBottom = boxY + boxH - footerH - 6;
+  const startY = contentTop + Math.max(0, Math.round((contentBottom - contentTop - bodyH) / 2));
+
+  ctx.font = `italic ${fontSize}px ${SERIF_STACK}`;
+  ctx.fillStyle = palette.inkPrimary;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  let ty = startY;
+  for (const line of colophonLines) {
+    ctx.fillText(line, cx, ty);
+    ty += lineH;
+  }
+
+  // Bottom Latin seal legend ornament
+  ctx.font = `700 ${compact ? 12 : 13.5}px ${SERIF_STACK}`;
+  ctx.fillStyle = palette.accent;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(`◆  ${doc.sealLegend}  ◆`, cx, boxY + boxH - (compact ? 12 : 16));
+
+  ctx.restore();
+}
+
 function drawExLibrisBookplate(
   ctx: CanvasRenderingContext2D,
   doc: WovenChronicle,
@@ -538,7 +648,7 @@ function drawExLibrisBookplate(
 ) {
   ctx.save();
   drawRoundedRect(ctx, x, y, w, h, 10);
-  ctx.fillStyle = 'rgba(255, 251, 241, 0.72)';
+  ctx.fillStyle = 'rgba(255, 251, 241, 0.76)';
   ctx.fill();
   ctx.strokeStyle = palette.gilt;
   ctx.lineWidth = 2;
@@ -591,14 +701,14 @@ function drawExLibrisBookplate(
 
   ctx.font = `italic 19px ${SERIF_STACK}`;
   ctx.fillStyle = palette.inkSecondary;
-  const colophonLines = wrapEnglishLines(
+  const sigLines = wrapEnglishLines(
     (t) => ctx.measureText(t).width,
-    doc.colophon,
+    doc.signatureLine,
     maxTextW,
-    2
+    4
   );
   let cy = y + 150;
-  for (const line of colophonLines) {
+  for (const line of sigLines) {
     ctx.fillText(line, leftX, cy);
     cy += 26;
   }
@@ -675,15 +785,15 @@ export function renderVerdictCardCanvas(
   const contentWidth = contentRight - contentLeft;
   const centerX = contentLeft + contentWidth / 2;
 
-  let y = sy + 44;
+  let y = sy + 40;
 
   // 1) Top Gilded Oil-Painting Hero Plate (same-origin local WebP or geometric gilded medallion)
-  const plateH = 310;
+  const plateH = 320;
   drawHeroArtPlate(ctx, doc, palette, contentLeft, y, contentWidth, plateH, options?.artworkImage);
   y += plateH + 22;
 
   // 2) Compact Verdict Seal Banner
-  const bannerH = 78;
+  const bannerH = 82;
   drawRoundedRect(ctx, contentLeft, y, contentWidth, bannerH, 9);
   ctx.fillStyle = palette.accentSoft;
   ctx.fill();
@@ -695,9 +805,9 @@ export function renderVerdictCardCanvas(
   ctx.textBaseline = 'top';
   ctx.font = `700 16px ${SANS_STACK}`;
   ctx.fillStyle = palette.accent;
-  ctx.fillText(`${doc.grade.toUpperCase()}  ·  “${doc.rubricMotto}”`, centerX, y + 13);
+  ctx.fillText(`${doc.grade.toUpperCase()}  ·  “${doc.rubricMotto}”`, centerX, y + 14);
 
-  ctx.font = `800 28px ${SERIF_STACK}`;
+  ctx.font = `800 29px ${SERIF_STACK}`;
   ctx.fillStyle = palette.inkPrimary;
   const endingTitleLine = wrapEnglishLines(
     (t) => ctx.measureText(t).width,
@@ -705,24 +815,24 @@ export function renderVerdictCardCanvas(
     contentWidth - 36,
     1
   )[0];
-  ctx.fillText(endingTitleLine ?? doc.endingTitle, centerX, y + 39);
-  y += bannerH + 22;
+  ctx.fillText(endingTitleLine ?? doc.endingTitle, centerX, y + 41);
+  y += bannerH + 26;
 
-  // 3) Four Woven Chronicle Articles (fits cleanly above Ex Libris footer)
-  for (const article of doc.articles) {
+  // 3) Four Woven Chronicle Articles (enhanced readability and vertical rhythm)
+  doc.articles.forEach((article, idx) => {
     const stanceStyle = KIND_STANCE_COLOR[article.kind];
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.font = `700 19px ${SERIF_STACK}`;
+    ctx.font = `700 20px ${SERIF_STACK}`;
     ctx.fillStyle = palette.ultramarine;
     ctx.fillText(`${article.articleHeader}`, contentLeft, y);
 
     ctx.font = `700 14px ${SANS_STACK}`;
     const pillText = article.stanceBadge.toUpperCase();
-    const pillW = ctx.measureText(pillText).width + 20;
+    const pillW = ctx.measureText(pillText).width + 22;
     const pillX = contentRight - pillW;
-    drawRoundedRect(ctx, pillX, y - 2, pillW, 25, 12);
+    drawRoundedRect(ctx, pillX, y - 2, pillW, 26, 13);
     ctx.fillStyle = stanceStyle.bg;
     ctx.fill();
     ctx.strokeStyle = stanceStyle.border;
@@ -731,11 +841,11 @@ export function renderVerdictCardCanvas(
 
     ctx.textAlign = 'center';
     ctx.fillStyle = stanceStyle.text;
-    ctx.fillText(pillText, pillX + pillW / 2, y + 4);
-    y += 30;
+    ctx.fillText(pillText, pillX + pillW / 2, y + 5);
+    y += 33;
 
     ctx.textAlign = 'left';
-    ctx.font = `400 22px ${SERIF_STACK}`;
+    ctx.font = `400 24px ${SERIF_STACK}`;
     ctx.fillStyle = palette.inkPrimary;
     const bodyLines = wrapEnglishLines(
       (t) => ctx.measureText(t).width,
@@ -745,18 +855,26 @@ export function renderVerdictCardCanvas(
     );
     for (const line of bodyLines) {
       ctx.fillText(line, contentLeft, y);
-      y += 30;
+      y += 34;
     }
 
-    y += 10;
-    ctx.fillStyle = palette.ruleColor;
-    ctx.fillRect(contentLeft, y, contentWidth, 1);
-    y += 16;
-  }
+    if (idx < doc.articles.length - 1) {
+      y += 12;
+      ctx.fillStyle = palette.ruleColor;
+      ctx.fillRect(contentLeft, y, contentWidth, 1);
+      y += 18;
+    } else {
+      y += 10;
+    }
+  });
 
   // 4) Bottom Western Ex Libris Bookplate Record Cartouche
-  const exLibrisH = 256;
-  const exLibrisY = sy + sh - exLibrisH - 34;
+  const exLibrisH = 282;
+  const exLibrisY = sy + sh - exLibrisH - 30;
+
+  // 3b) Archival Judgment Note Cartouche filling the middle folio cleanly with full untruncated colophon
+  drawArchivalJudgmentCartouche(ctx, doc, palette, contentLeft, y + 6, exLibrisY - 14, contentWidth);
+
   drawExLibrisBookplate(
     ctx,
     doc,
