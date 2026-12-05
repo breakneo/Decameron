@@ -427,7 +427,9 @@ describe('QA Plan B: Structural Guardrails for P0-1, P1-1, P1-2, P1-6 & P2-1..P2
     expect(endingSource).toContain("ev.key === 'Escape'");
     expect(cssSource).toMatch(/^\.modal\s*\{[^}]*z-index:\s*90/m);
     expect(cssSource).toMatch(/\.verdict-card-modal-box\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*overflow:\s*hidden/s);
-    expect(cssSource).toMatch(/\.verdict-card-preview-frame\s*\{[^}]*flex:\s*1 1 auto[^}]*min-height:\s*0/s);
+    expect(cssSource).toMatch(/\.verdict-card-preview-frame\s*\{[^}]*flex:\s*1 1 auto[^}]*min-height:\s*0[^}]*height:\s*min\(54dvh,\s*500px\)/s);
+    expect(cssSource).toMatch(/\.verdict-card-preview-frame img\s*\{[^}]*width:\s*100%[^}]*height:\s*100%[^}]*object-fit:\s*contain/s);
+    expect(cssSource).toMatch(/height:\s*min\(48dvh,\s*400px\)/);
   });
 
   it('deduplicates mobile dock, keeps cost pill inside mobile Confront button, and positions Focus Bar above witness pane (P1-1 & P1-2)', () => {
