@@ -1,14 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { InitResponse } from '../../shared/apiTypes';
+import { weaveChronicleEntry } from '../../shared/chronicleWeave';
 import type { GameState } from '../../shared/types';
 import { getCaseCoverArt, getVerdictArt } from '../art';
 import { resolveEndingVoiceKey, voiceEngine } from '../audio/voiceEngine';
+import { downloadVerdictCardPng } from '../utils/verdictCardCanvas';
 import { CourtOfReddit } from './CourtOfReddit';
 
 /**
  * Ending Verdict Screen:
  * - Full-bleed oil-painting hero with Ken Burns push-in + slamming Crimson Wax Seal
- * - Auto-plays narrator verdict recording with Replay Verdict button
+ * - Auto-plays narrator verdict recording with Replay Verdict Narration button
+ * - Personalized Chronicle Entry woven in real time across 4 Western archival carriers
+ * - Offline 9:16 Parchment Verdict Card (PNG) download with iframe-safe preview fallback
  * - Three-column Historical Sources Comparison table
  * - Seamlessly embeds The Court of Reddit (5-ending distribution, Daily Leaderboard, spoiler-free Post to Comments)
  */
@@ -38,6 +42,15 @@ export const EndingScreen: React.FC<{
   const e = state.ending!;
   const { facts } = state.caseDef;
   const [voiceSnap, setVoiceSnap] = useState(() => voiceEngine.getSnapshot());
+  const [downloadingCard, setDownloadingCard] = useState(false);
+  const [cardPreview, setCardPreview] = useState<{
+    dataUrl: string;
+    filename: string;
+    downloaded: boolean;
+  } | null>(null);
+  const [cardNotice, setCardNotice] = useState<string | null>(null);
+
+  const chronicle = useMemo(() => weaveChronicleEntry(state), [state]);
 
   const endingSpeechId = `ending-${state.caseDef.id}-${e.id}`;
   const endingIdKey = resolveEndingVoiceKey(state.caseDef.id, e.id);
@@ -68,6 +81,29 @@ export const EndingScreen: React.FC<{
       voiceEngine.stop();
     };
   }, [speakEnding]);
+
+  const handleDownloadParchmentCard = useCallback(() => {
+    if (downloadingCard) return;
+    setDownloadingCard(true);
+    setCardNotice(null);
+    try {
+      const result = downloadVerdictCardPng(chronicle);
+      setCardPreview({
+        dataUrl: result.dataUrl,
+        filename: result.filename,
+        downloaded: result.downloaded,
+      });
+      setCardNotice(
+        result.downloaded
+          ? `Parchment card saved (${result.filename}). Preview remains open if your reader blocks direct downloads.`
+          : 'Direct download is restricted here—long-press or right-click the parchment preview to save.'
+      );
+    } catch {
+      setCardNotice('Unable to render parchment card in this viewer.');
+    } finally {
+      setDownloadingCard(false);
+    }
+  }, [chronicle, downloadingCard]);
 
   const heroArt = getVerdictArt(state.caseDef.id) ?? getCaseCoverArt(state.caseDef.id);
 
@@ -126,6 +162,71 @@ export const EndingScreen: React.FC<{
 
         <p className="reveal r1">{e.body}</p>
         <p className="reveal r2 ending-after">{e.aftermath}</p>
+
+        {/* Personalized Chronicle Entry — Real-time Western Archival Manuscript */}
+        <article
+          className={`reveal r2 chronicle-entry ${chronicle.carrier.className}`}
+          data-carrier={chronicle.carrier.id}
+          aria-label="Personalized Chronicle Entry"
+        >
+          <div className="chronicle-frame">
+            <header className="chronicle-rubric">
+              <div className="chronicle-rubric-top">
+                <span className="chronicle-folio-label">{chronicle.folioLabel}</span>
+                <span className="chronicle-carrier-tag">{chronicle.carrier.name}</span>
+              </div>
+              <p className="chronicle-dateline">{chronicle.dateline}</p>
+              <div className="chronicle-office-row">
+                <span>{chronicle.officeTitle}</span>
+                <em>“{chronicle.rubricMotto}”</em>
+              </div>
+            </header>
+
+            <ol className="chronicle-articles">
+              {chronicle.articles.map((art) => (
+                <li key={art.factId} className={`chronicle-article kind-${art.kind}`}>
+                  <div className="chronicle-article-head">
+                    <span className="chronicle-article-num">{art.articleHeader}</span>
+                    <em className={`chronicle-stance kind-${art.kind}`}>{art.stanceBadge}</em>
+                  </div>
+                  <p className="chronicle-article-prose">{art.prose}</p>
+                </li>
+              ))}
+            </ol>
+
+            <footer className="chronicle-colophon">
+              <div className="chronicle-colophon-copy">
+                <span className="chronicle-colophon-kicker">Colophon &amp; Archival Seal</span>
+                <p>{chronicle.colophon}</p>
+                <small className="chronicle-signature">{chronicle.signatureLine}</small>
+              </div>
+              <div
+                className="chronicle-wax-seal"
+                aria-label={`${chronicle.sealTitle} — ${chronicle.sealLegend}`}
+              >
+                <strong>{chronicle.gradeCode}</strong>
+                <span>{chronicle.sealTitle}</span>
+              </div>
+            </footer>
+          </div>
+
+          <div className="chronicle-export-bar">
+            <span className="chronicle-export-note">
+              {chronicle.carrier.eraTag} · {chronicle.archivalCode}
+            </span>
+            <button
+              type="button"
+              className="dec-btn dec-btn-parchment"
+              disabled={downloadingCard}
+              onClick={handleDownloadParchmentCard}
+            >
+              {downloadingCard
+                ? 'Inking Parchment...'
+                : 'Download Parchment Verdict Card (PNG)'}
+            </button>
+          </div>
+          {cardNotice && <p className="chronicle-card-notice">{cardNotice}</p>}
+        </article>
 
         {/* Three-Column Historical Sources Comparison */}
         <div className="reveal r3 compare">
@@ -206,6 +307,8 @@ export const EndingScreen: React.FC<{
               postingComment={postingComment}
               commentNotice={commentNotice}
               onPostComment={onPostComment}
+              onDownloadParchmentCard={handleDownloadParchmentCard}
+              downloadingCard={downloadingCard}
             />
           </div>
         )}
@@ -222,6 +325,57 @@ export const EndingScreen: React.FC<{
           </button>
         </div>
       </div>
+
+      {/* Inline PNG Preview Fallback Modal for Iframe / Mobile WebViews */}
+      {cardPreview && (
+        <div
+          className="modal verdict-card-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Parchment Verdict Card Preview"
+          onClick={() => setCardPreview(null)}
+        >
+          <div className="modal-box verdict-card-modal-box" onClick={(ev) => ev.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Parchment Verdict Card</h3>
+              <button
+                type="button"
+                className="btn-ghost sm"
+                onClick={() => setCardPreview(null)}
+              >
+                Close
+              </button>
+            </div>
+            <p className="modal-intro">
+              {cardPreview.downloaded
+                ? 'Your 9:16 archival parchment card has been rendered offline. You may also right-click or long-press the print below to save.'
+                : 'Right-click or long-press the parchment print below to save your 9:16 verdict card.'}
+            </p>
+            <div className="verdict-card-preview-frame">
+              <img
+                src={cardPreview.dataUrl}
+                alt={`Decameron Parchment Verdict Card — ${chronicle.caseTitle}`}
+              />
+            </div>
+            <div className="verdict-card-modal-actions">
+              <a
+                href={cardPreview.dataUrl}
+                download={cardPreview.filename}
+                className="btn-primary sm"
+              >
+                Save PNG File
+              </a>
+              <button
+                type="button"
+                className="btn-ghost sm"
+                onClick={() => setCardPreview(null)}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

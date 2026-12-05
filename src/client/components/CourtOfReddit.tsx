@@ -17,6 +17,8 @@ interface Props {
   postingComment: boolean;
   commentNotice: string | null;
   onPostComment: () => void;
+  onDownloadParchmentCard?: () => void;
+  downloadingCard?: boolean;
 }
 
 const ENDING_LABELS: Array<{ id: EndingId; label: string; tone: string }> = [
@@ -37,6 +39,8 @@ export const CourtOfReddit: React.FC<Props> = ({
   postingComment,
   commentNotice,
   onPostComment,
+  onDownloadParchmentCard,
+  downloadingCard = false,
 }) => {
   const [copied, setCopied] = useState(false);
   const total = Math.max(1, stats.totalPlays);
@@ -116,6 +120,18 @@ export const CourtOfReddit: React.FC<Props> = ({
             <button type="button" className="dec-btn dec-btn-ghost" onClick={handleCopy}>
               {copied ? 'Copied Card' : 'Copy Card'}
             </button>
+            {onDownloadParchmentCard && (
+              <button
+                type="button"
+                className="dec-btn dec-btn-parchment"
+                disabled={downloadingCard}
+                onClick={onDownloadParchmentCard}
+              >
+                {downloadingCard
+                  ? 'Inking Parchment...'
+                  : 'Download Parchment Verdict Card (PNG)'}
+              </button>
+            )}
           </div>
         </div>
         <pre className="dec-share-preview">{shareCardText}</pre>

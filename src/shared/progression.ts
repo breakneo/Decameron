@@ -1,5 +1,6 @@
 import type {
   CaseCategory,
+  ClashCutscene,
   DifficultyTier,
   FlairRank,
   GameState,
@@ -13,6 +14,119 @@ export function isOnboardingAvailable(caseId: string): boolean {
 
 export function shouldAutoOpenTour(caseId: string, tourDone: boolean): boolean {
   return isOnboardingAvailable(caseId) && !tourDone;
+}
+
+/**
+ * Briefing rules panel (Cross-Examination / Wax Tapers / Cracks / Composure):
+ * strictly restricted to Night 1 (ides-of-march); Nights 2-10 enter immersion directly.
+ */
+export function shouldShowBriefingRules(caseId: string): boolean {
+  return isOnboardingAvailable(caseId);
+}
+
+export type CandleUrgencyLevel = 'calm' | 'tense' | 'critical';
+
+export interface CandleUrgencyMeta {
+  level: CandleUrgencyLevel;
+  /** Immersive low-taper micro-badge shown only during critical state */
+  alertBadge?: string;
+}
+
+/**
+ * Three-tier taper urgency progression:
+ * - calm: candles >= 6
+ * - tense: 3 <= candles <= 5
+ * - critical: candles <= 2
+ */
+export function getCandleUrgencyLevel(candles: number, maxCandles = 10): CandleUrgencyLevel {
+  const c = Math.max(0, candles);
+  if (maxCandles <= 0 || c <= 2) return 'critical';
+  if (c >= 6) return 'calm';
+  return 'tense';
+}
+
+export function getCandleUrgencyMeta(candles: number, maxCandles = 10): CandleUrgencyMeta {
+  const c = Math.max(0, candles);
+  const level = getCandleUrgencyLevel(c, maxCandles);
+  if (level !== 'critical') {
+    return { level };
+  }
+  if (c === 0) return { level, alertBadge: 'Daybreak' };
+  if (c === 1) return { level, alertBadge: 'Last Taper' };
+  return { level, alertBadge: 'Dawn Nears' };
+}
+
+export interface CandleBurnFxInput {
+  beforeCandles: number;
+  afterCandles: number;
+  maxCandles: number;
+  tier?: DifficultyTier;
+  outcome?: ClashCutscene['outcome'];
+  piercedBluff?: boolean;
+}
+
+export interface CandleBurnFxState {
+  kind: 'burn' | 'miss' | 'free';
+  cost: number;
+  label: string;
+  /** Zero-based indices of tapers extinguished by this confrontation */
+  extinguishedIndices: number[];
+  /** Missteps burning >= 2 tapers trigger heavier shock and crimson flash */
+  heavyShock: boolean;
+  milestone?: string;
+  durationMs: number;
+}
+
+/** Pure builder for taper burn/extinguish feedback state (shared by UI and unit tests) */
+export function buildCandleBurnFx(input: CandleBurnFxInput): CandleBurnFxState | null {
+  const before = Math.max(0, input.beforeCandles);
+  const after = Math.max(0, Math.min(before, input.afterCandles));
+  const cost = before - after;
+  const piercedBluff = Boolean(input.piercedBluff);
+
+  if (cost === 0 && !piercedBluff) {
+    return null;
+  }
+
+  const extinguishedIndices: number[] = [];
+  for (let idx = after; idx < before; idx++) {
+    extinguishedIndices.push(idx);
+  }
+
+  const isMiss = input.outcome === 'miss';
+  const kind: CandleBurnFxState['kind'] =
+    piercedBluff && cost === 0 ? 'free' : isMiss || cost >= 2 ? 'miss' : 'burn';
+  const heavyShock = kind === 'miss' && cost >= 2;
+
+  const label =
+    kind === 'free'
+      ? 'Excuse Pierced · 0 Tapers'
+      : kind === 'miss'
+        ? cost >= 2
+          ? `Misstep · -${cost} Tapers`
+          : `Misstep · -${cost} Taper`
+        : cost >= 2
+          ? `-${cost} Tapers`
+          : `-${cost} Taper`;
+
+  const beforeWatch = getWatchInfo(before, input.maxCandles, input.tier);
+  const nextWatch = getWatchInfo(after, input.maxCandles, input.tier);
+  const milestone =
+    nextWatch.watchIndex > beforeWatch.watchIndex && nextWatch.milestoneBanner
+      ? nextWatch.milestoneBanner
+      : undefined;
+
+  const durationMs = milestone ? 4400 : heavyShock ? 3000 : 2600;
+
+  return {
+    kind,
+    cost,
+    label,
+    extinguishedIndices,
+    heavyShock,
+    milestone,
+    durationMs,
+  };
 }
 
 export interface WatchInfo {

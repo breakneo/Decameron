@@ -16,12 +16,16 @@ import {
   serializeSessionSnapshot,
 } from '../shared/gameReducer';
 import {
+  buildCandleBurnFx,
   CASE_CATEGORIES,
+  getCandleUrgencyMeta,
   getChroniclerHint,
   getDifficultyMeta,
   getWatchInfo,
   isOnboardingAvailable,
   shouldAutoOpenTour,
+  shouldShowBriefingRules,
+  type CandleBurnFxState,
 } from '../shared/progression';
 import { buildVerdictShareCard } from '../shared/shareCard';
 import type { GameState, TestimonySlip, WitnessState } from '../shared/types';
@@ -42,6 +46,7 @@ import { OnboardingTour } from './components/OnboardingTour';
 import { OpeningCinematic } from './components/OpeningCinematic';
 import { Portrait } from './components/Portrait';
 import { VerdictDesk } from './components/VerdictDesk';
+import { WaxTapersBar } from './components/WaxTapersBar';
 import { WeatherOverlay } from './components/WeatherOverlay';
 import {
   fetchInitData,
@@ -98,20 +103,32 @@ export const App: React.FC = () => {
   const [openMeterTip, setOpenMeterTip] = useState<string | null>(null);
   const [flipIds, setFlipIds] = useState<string[]>([]);
   const [crosstalk, setCrosstalk] = useState<(CrosstalkEvent & { seq: number }) | null>(null);
-  const [candleFx, setCandleFx] = useState<{
-    seq: number;
-    kind: 'burn' | 'miss' | 'free';
-    label: string;
-    extinguishedIndices: number[];
-    milestone?: string;
-  } | null>(null);
+  const [candleFx, setCandleFx] = useState<(CandleBurnFxState & { seq: number }) | null>(null);
+  const [stickyTopbarHeight, setStickyTopbarHeight] = useState(0);
   const [postingComment, setPostingComment] = useState(false);
   const [commentPosted, setCommentPosted] = useState(false);
   const [commentNotice, setCommentNotice] = useState<string | null>(null);
   const [submittingVerdict, setSubmittingVerdict] = useState(false);
 
+  const topbarRef = useRef<HTMLElement | null>(null);
   const candleFxTimerRef = useRef<number | null>(null);
+  const candleFxSeqRef = useRef(0);
+  const pendingCandleFxRef = useRef<CandleBurnFxState | null>(null);
   const crosstalkTimerRef = useRef<number | null>(null);
+
+  const triggerCandleFx = useCallback((fx: CandleBurnFxState) => {
+    candleFxSeqRef.current += 1;
+    const seq = candleFxSeqRef.current;
+    setCandleFx({ ...fx, seq });
+    if (candleFxTimerRef.current !== null) clearTimeout(candleFxTimerRef.current);
+    candleFxTimerRef.current = window.setTimeout(() => setCandleFx(null), fx.durationMs);
+  }, []);
+
+  const clearCandleFx = useCallback(() => {
+    pendingCandleFxRef.current = null;
+    if (candleFxTimerRef.current !== null) clearTimeout(candleFxTimerRef.current);
+    setCandleFx(null);
+  }, []);
 
   // Subscribe to voice playback snapshot
   useEffect(() => {
@@ -171,6 +188,29 @@ export const App: React.FC = () => {
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
   }, [openMeterTip]);
+
+  // Measure sticky topbar height live so notes ledger, mobile tabs, watch banner, and tour align cleanly
+  useEffect(() => {
+    const isInGame = ['briefing', 'playing', 'verdict', 'ended'].includes(state.phase);
+    if (!isInGame) {
+      setStickyTopbarHeight(0);
+      return;
+    }
+    const el = topbarRef.current;
+    if (!el) return;
+    const syncHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) setStickyTopbarHeight(h);
+    };
+    syncHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncHeight);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncHeight);
+    return () => window.removeEventListener('resize', syncHeight);
+  }, [state.phase, state.caseDef.id]);
 
   // Persist session progress whenever gameplay changes
   const saveProgress = useCallback(
@@ -256,7 +296,7 @@ export const App: React.FC = () => {
     setMobileTab(caseDef.npcs[0].id);
     setHintSeen(false);
     setStuckHintState(null);
-    setCandleFx(null);
+    clearCandleFx();
     setCrosstalk(null);
 
     if (
@@ -308,7 +348,7 @@ export const App: React.FC = () => {
     setTourOpen(false);
     setSourcesCaseId(null);
     setStuckHintState(null);
-    setCandleFx(null);
+    clearCandleFx();
     setCrosstalk(null);
     setState((prev) => ({ ...prev, phase: 'splash', cutscene: null }));
   };
@@ -319,7 +359,7 @@ export const App: React.FC = () => {
     setMobileTab(caseDef.npcs[0].id);
     setHintSeen(false);
     setStuckHintState(null);
-    setCandleFx(null);
+    clearCandleFx();
     setCrosstalk(null);
     setCommentNotice(null);
     const fresh = createInitialGameState(caseDef, {
@@ -433,55 +473,24 @@ export const App: React.FC = () => {
 
     soundEngine.playGavel(hit);
 
-    const candleCost = Math.max(0, before.candles - next.candles);
-    const piercedBluff = Boolean(cut?.piercedBluff);
-    if (candleCost > 0 || piercedBluff) {
-      const beforeWatch = getWatchInfo(
-        before.candles,
-        before.maxCandles,
-        before.caseDef.difficultyTier
-      );
-      const nextWatch = getWatchInfo(
-        next.candles,
-        next.maxCandles,
-        next.caseDef.difficultyTier
-      );
-      const extinguishedIndices: number[] = [];
-      for (let idx = next.candles; idx < before.candles; idx++) {
-        extinguishedIndices.push(idx);
+    const burnFx = buildCandleBurnFx({
+      beforeCandles: before.candles,
+      afterCandles: next.candles,
+      maxCandles: before.maxCandles,
+      tier: before.caseDef.difficultyTier,
+      outcome: cut?.outcome,
+      piercedBluff: Boolean(cut?.piercedBluff),
+    });
+    if (burnFx) {
+      // Defer taper snuff, spark scatter, smoke wisps, and tray shock until the cutscene closes
+      if (next.cutscene) {
+        pendingCandleFxRef.current = burnFx;
+      } else {
+        triggerCandleFx(burnFx);
       }
-      const isMiss = cut?.outcome === 'miss';
-      const kind: 'burn' | 'miss' | 'free' =
-        piercedBluff && candleCost === 0
-          ? 'free'
-          : isMiss || candleCost >= 2
-            ? 'miss'
-            : 'burn';
-      const label =
-        kind === 'free'
-          ? 'Excuse Pierced · 0 Tapers'
-          : kind === 'miss'
-            ? candleCost >= 2
-              ? `Misstep · -${candleCost} Tapers`
-              : `Misstep · -${candleCost} Taper`
-            : `-${candleCost} Taper`;
-      const milestone =
-        nextWatch.watchIndex > beforeWatch.watchIndex && nextWatch.milestoneBanner
-          ? nextWatch.milestoneBanner
-          : undefined;
-      setCandleFx((prev) => ({
-        seq: (prev?.seq ?? 0) + 1,
-        kind,
-        label,
-        extinguishedIndices,
-        milestone,
-      }));
-      if (candleFxTimerRef.current !== null) clearTimeout(candleFxTimerRef.current);
-      candleFxTimerRef.current = window.setTimeout(
-        () => setCandleFx(null),
-        milestone ? 4200 : 2600
-      );
-      setTimeout(() => soundEngine.playCandleBurn(candleCost, next.candles, piercedBluff), 160);
+      const burnCost = burnFx.cost;
+      const isFree = burnFx.kind === 'free';
+      setTimeout(() => soundEngine.playCandleBurn(burnCost, next.candles, isFree), 160);
     }
 
     if (cut?.unlockedSecretNpcId || cut?.confessedNpcId) {
@@ -510,6 +519,9 @@ export const App: React.FC = () => {
 
   const handleCloseCutscene = () => {
     voiceEngine.stop();
+    const pendingFx = pendingCandleFxRef.current;
+    pendingCandleFxRef.current = null;
+    const willStayPlaying = state.candles > 0;
     setState((prev) => {
       const next: GameState = {
         ...prev,
@@ -519,6 +531,9 @@ export const App: React.FC = () => {
       saveProgress(next);
       return next;
     });
+    if (pendingFx && willStayPlaying) {
+      triggerCandleFx(pendingFx);
+    }
     setTimeout(() => setFlipIds([]), 900);
   };
 
@@ -662,7 +677,11 @@ export const App: React.FC = () => {
   const tierRules = getRulesForTier(state.caseDef.difficultyTier);
   const diffMeta = getDifficultyMeta(state.caseDef.difficultyTier);
   const watchInfo = getWatchInfo(state.candles, state.maxCandles, state.caseDef.difficultyTier);
-  const lowCandleUrgent = state.phase === 'playing' && watchInfo.urgent && state.candles > 0;
+  const candleUrgency = getCandleUrgencyMeta(state.candles, state.maxCandles);
+  const stageUrgency = state.phase === 'playing' ? candleUrgency.level : 'calm';
+  const lowCandleUrgent =
+    state.phase === 'playing' && candleUrgency.level === 'critical' && state.candles > 0;
+  const showBriefingRules = shouldShowBriefingRules(state.caseDef.id);
   const provenCount = state.caseDef.facts.filter((f) => factStatus(state, f.id) === 'proven').length;
   const preview =
     state.selectedIds.length === 2
@@ -922,7 +941,16 @@ export const App: React.FC = () => {
     activeHint && stuckHintState?.ruleId === activeHint.ruleId ? stuckHintState.stage : 0;
 
   return (
-    <div className={`app phase-${state.phase} ${lowCandleUrgent ? 'low-candle' : ''}`}>
+    <div
+      className={`app phase-${state.phase} ${lowCandleUrgent ? 'low-candle' : ''} ${
+        state.phase === 'playing' ? `candle-urgency-${stageUrgency}` : ''
+      }`}
+      style={
+        inGame && stickyTopbarHeight > 0
+          ? ({ '--sticky-topbar-h': `${stickyTopbarHeight}px` } as React.CSSProperties)
+          : undefined
+      }
+    >
       {inGame && backdropUrl && (
         <div
           className="app-backdrop"
@@ -931,7 +959,9 @@ export const App: React.FC = () => {
         />
       )}
       {inGame && <WeatherOverlay theme={state.caseDef.weatherTheme} />}
-      {lowCandleUrgent && <div className="low-candle-vignette" aria-hidden="true" />}
+      {state.phase === 'playing' && stageUrgency !== 'calm' && state.candles > 0 && (
+        <div className="stage-candle-vignette" aria-hidden="true" />
+      )}
 
       {/* HOME COVER SHELF */}
       {state.phase === 'splash' && (
@@ -955,9 +985,13 @@ export const App: React.FC = () => {
         <OpeningCinematic caseDef={state.caseDef} onDone={finishOpening} />
       )}
 
-      {/* IN-GAME TOPBAR */}
+      {/* IN-GAME TOPBAR (STICKY) */}
       {inGame && (
-        <header className="topbar">
+        <header
+          ref={topbarRef}
+          className={`topbar ${state.phase === 'playing' ? 'topbar-sticky' : ''}`}
+          data-sticky="true"
+        >
           <button type="button" className="brand" onClick={goHome} title="Return to Shelf">
             <WaxSealCrest label="X" size={34} />
             <span className="brand-name">
@@ -969,43 +1003,15 @@ export const App: React.FC = () => {
           </button>
 
           {state.phase === 'playing' && (
-            <div
-              className={`candles ${watchInfo.urgent ? 'urgent' : ''} ${
-                candleFx?.kind === 'miss' ? 'shake' : ''
-              }`}
-              data-tour="candles"
-              title={
-                tierRules.missCandleCost > 1
-                  ? `Ten Wax Tapers (${watchInfo.phaseText}): each confrontation burns 1 taper; unrelated probes burn 2; piercing a prior excuse costs 0.`
-                  : `Ten Wax Tapers (${watchInfo.phaseText}): each confrontation burns 1 taper until dawn.`
-              }
-            >
-              {Array.from({ length: state.maxCandles }).map((_, i) => {
-                const isLit = i < state.candles;
-                const isExt = Boolean(candleFx?.extinguishedIndices.includes(i));
-                return (
-                  <i
-                    key={i}
-                    className={`${isLit ? 'lit' : ''} ${isExt ? 'extinguishing' : ''}`}
-                  />
-                );
-              })}
-              <b className={`watch-tag ${watchInfo.urgent ? 'urgent' : ''}`}>
-                {watchInfo.label}
-              </b>
-              <span>
-                {state.candles}/{state.maxCandles}
-              </span>
-              {candleFx && (
-                <em
-                  key={candleFx.seq}
-                  className={`candle-delta kind-${candleFx.kind}`}
-                  role="status"
-                >
-                  {candleFx.label}
-                </em>
-              )}
-            </div>
+            <WaxTapersBar
+              candles={state.candles}
+              maxCandles={state.maxCandles}
+              watchInfo={watchInfo}
+              urgency={candleUrgency}
+              missCandleCost={tierRules.missCandleCost}
+              fx={candleFx}
+              masterVariant={state.masterVariant}
+            />
           )}
 
           <div className="top-tools">
@@ -1135,29 +1141,31 @@ export const App: React.FC = () => {
             </>
           )}
 
-          <div className="briefing-rules">
-            <div>
-              <b>Cross-Examination</b>
-              Select two contradicting cards (deposition vs. deposition, or deposition vs.
-              relic) and press Confront. Caught lies force immediate revision.
+          {showBriefingRules && (
+            <div className="briefing-rules">
+              <div>
+                <b>Cross-Examination</b>
+                Select two contradicting cards (deposition vs. deposition, or deposition vs.
+                relic) and press Confront. Caught lies force immediate revision.
+              </div>
+              <div>
+                <b>Wax Tapers</b>
+                {tierRules.missCandleCost > 1
+                  ? `${state.maxCandles} tapers until dawn. Each confrontation burns 1; unrelated probes burn 2. Piercing a prior excuse burns 0.`
+                  : `${state.maxCandles} tapers until dawn. Every confrontation burns 1 taper with no extra penalty on this first vigil.`}
+              </div>
+              <div>
+                <b>Cracks</b>
+                Measures fractured testimony. Reaching {tierRules.confessAt} breaks a witness into
+                full confession.
+              </div>
+              <div>
+                <b>Composure (Guard)</b>
+                Rises on false probes; at {tierRules.lockAt} the witness locks silent. Counter-accusations
+                drop composure sharply—at {tierRules.secretUnlockAt} or below they yield a sealed deposition.
+              </div>
             </div>
-            <div>
-              <b>Wax Tapers</b>
-              {tierRules.missCandleCost > 1
-                ? `${state.maxCandles} tapers until dawn. Each confrontation burns 1; unrelated probes burn 2. Piercing a prior excuse burns 0.`
-                : `${state.maxCandles} tapers until dawn. Every confrontation burns 1 taper with no extra penalty on this first vigil.`}
-            </div>
-            <div>
-              <b>Cracks</b>
-              Measures fractured testimony. Reaching {tierRules.confessAt} breaks a witness into
-              full confession.
-            </div>
-            <div>
-              <b>Composure (Guard)</b>
-              Rises on false probes; at {tierRules.lockAt} the witness locks silent. Counter-accusations
-              drop composure sharply—at {tierRules.secretUnlockAt} or below they yield a sealed deposition.
-            </div>
-          </div>
+          )}
 
           <div className="briefing-foot">
             <button

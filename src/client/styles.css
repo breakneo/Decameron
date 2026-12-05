@@ -60,7 +60,7 @@ button {
 }
 
 .app:not(.phase-splash):not(.phase-opening) {
-  padding-top: max(12px, env(safe-area-inset-top));
+  padding-top: 0;
 }
 
 .app-backdrop {
@@ -1026,19 +1026,40 @@ button {
   }
 }
 
-/* ---------- Topbar & Ten Wax Tapers ---------- */
+/* ---------- Sticky Topbar & Dynamic Ten Wax Tapers ---------- */
 .topbar {
-  position: relative;
-  z-index: 12;
+  position: sticky;
+  top: 0;
+  z-index: 25;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 9px 16px;
-  margin: 0 14px;
-  background: var(--lacquer);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  backdrop-filter: blur(8px);
+  margin: 0;
+  padding: calc(10px + env(safe-area-inset-top)) max(18px, calc((100% - 1444px) / 2)) 9px;
+  background: linear-gradient(180deg, rgba(20, 14, 10, 0.96) 0%, rgba(28, 20, 14, 0.93) 100%);
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  border-bottom: 1px solid rgba(198, 156, 71, 0.34);
+  border-radius: 0;
+  backdrop-filter: blur(12px) saturate(1.08);
+  -webkit-backdrop-filter: blur(12px) saturate(1.08);
+  box-shadow: 0 10px 26px rgba(6, 4, 2, 0.64), 0 1px 0 rgba(198, 156, 71, 0.14);
+  overflow: visible;
+}
+
+.topbar.topbar-sticky {
+  padding-top: calc(12px + env(safe-area-inset-top));
+}
+
+.app.candle-urgency-tense .topbar {
+  border-bottom-color: rgba(235, 146, 56, 0.44);
+}
+
+.app.low-candle .topbar,
+.app.candle-urgency-critical .topbar {
+  border-bottom-color: rgba(214, 58, 42, 0.56);
+  box-shadow: 0 10px 28px rgba(36, 7, 5, 0.72), 0 1px 0 rgba(214, 58, 42, 0.24);
 }
 
 .brand {
@@ -1076,122 +1097,577 @@ button {
   max-width: 320px;
 }
 
+/* Dynamic Wax Tapers Tray & 3-Tier Urgency */
 .candles {
   margin-left: auto;
   display: flex;
-  align-items: flex-end;
-  gap: 4px;
+  align-items: center;
+  gap: 10px;
   position: relative;
-  padding: 3px 8px;
-  border-radius: 7px;
-  transition: background 0.25s, box-shadow 0.25s;
+  padding: 5px 11px 4px;
+  border-radius: 9px;
+  overflow: visible;
+  background: rgba(18, 13, 9, 0.62);
+  border: 1px solid rgba(198, 156, 71, 0.26);
+  transition: background 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
 }
 
-.candles.urgent {
-  background: rgba(139, 30, 30, 0.26);
-  box-shadow: 0 0 0 1px rgba(184, 51, 51, 0.58);
-}
-
-.candles.shake {
-  animation: candleShake 0.42s ease;
-}
-
-@keyframes candleShake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20% {
-    transform: translateX(-5px);
-  }
-  45% {
-    transform: translateX(5px);
-  }
-  70% {
-    transform: translateX(-3px);
-  }
-}
-
-.candles i {
-  width: 6px;
-  height: 18px;
-  border-radius: 2px 2px 1px 1px;
-  background: rgba(244, 236, 216, 0.16);
-  position: relative;
-  transition: background 0.35s, opacity 0.35s;
-}
-
-.candles i.lit {
-  background: linear-gradient(180deg, #f8e8c8, #d8c296);
-}
-
-.candles i.lit::before {
+.candles::before {
   content: '';
   position: absolute;
-  left: 50%;
-  top: -8px;
-  width: 6px;
-  height: 9px;
-  transform: translateX(-50%);
-  border-radius: 50% 50% 40% 40%;
-  background: radial-gradient(circle at 50% 70%, #fff3b0, #ff9a2e 60%, transparent 72%);
-  animation: flame 1.6s ease-in-out infinite;
-}
-
-.candles.urgent i.lit::before {
-  background: radial-gradient(circle at 50% 70%, #fff1c2, #ff5d2e 62%, transparent 72%);
-  animation: flameUrgent 0.72s ease-in-out infinite;
-}
-
-.candles i.extinguishing::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -10px;
-  width: 8px;
-  height: 14px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(242, 232, 215, 0.72), rgba(160, 150, 140, 0) 70%);
-  animation: candleSmoke 0.95s ease-out forwards;
+  inset: -1px;
+  border-radius: inherit;
   pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
 }
 
-@keyframes flame {
+.candles.urgency-tense {
+  background: rgba(46, 26, 11, 0.68);
+  border-color: rgba(235, 146, 56, 0.52);
+  box-shadow: inset 0 0 12px rgba(235, 146, 56, 0.12);
+}
+
+.candles.urgency-critical,
+.candles.urgent {
+  background: rgba(68, 17, 13, 0.72);
+  border-color: rgba(218, 62, 44, 0.72);
+}
+
+.candles.urgency-critical::before {
+  box-shadow: 0 0 18px rgba(214, 52, 34, 0.44), inset 0 0 12px rgba(214, 52, 34, 0.24);
+  animation: candleTrayCriticalBreath 1.45s ease-in-out infinite;
+}
+
+.candles.shake-mild {
+  animation: candleShakeMild 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+.candles.shake-heavy {
+  animation: candleShakeHeavy 0.54s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes candleTrayCriticalBreath {
   0%,
   100% {
-    transform: translateX(-50%) scaleY(1);
+    opacity: 0.45;
   }
   50% {
-    transform: translateX(-52%) scaleY(1.18);
-  }
-}
-
-@keyframes flameUrgent {
-  0%,
-  100% {
-    transform: translateX(-50%) scaleY(1) scaleX(1);
     opacity: 1;
   }
+}
+
+@keyframes candleShakeMild {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  22% {
+    transform: translate3d(-4px, 0, 0);
+  }
   50% {
-    transform: translateX(-54%) scaleY(1.32) scaleX(0.85);
-    opacity: 0.78;
+    transform: translate3d(4px, 0, 0);
+  }
+  76% {
+    transform: translate3d(-2px, 0, 0);
   }
 }
 
-@keyframes candleSmoke {
+@keyframes candleShakeHeavy {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  16% {
+    transform: translate3d(-7px, -1px, 0);
+  }
+  34% {
+    transform: translate3d(7px, 1px, 0);
+  }
+  52% {
+    transform: translate3d(-5px, 0, 0);
+  }
+  70% {
+    transform: translate3d(4px, -0.5px, 0);
+  }
+  86% {
+    transform: translate3d(-2px, 0, 0);
+  }
+}
+
+.candles-flash {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.candles-flash.mild {
+  background: radial-gradient(ellipse at center, rgba(244, 178, 88, 0.45), rgba(244, 178, 88, 0) 74%);
+  animation: candleFlashBurst 0.55s ease-out forwards;
+}
+
+.candles-flash.heavy {
+  background: radial-gradient(ellipse at center, rgba(235, 68, 44, 0.66), rgba(214, 42, 26, 0.14) 58%, transparent 82%);
+  animation: candleFlashBurst 0.72s ease-out forwards;
+}
+
+@keyframes candleFlashBurst {
   0% {
-    transform: translate(-50%, 2px) scale(0.6);
-    opacity: 0.9;
+    opacity: 0.95;
+    transform: scale(0.98);
   }
   100% {
-    transform: translate(-20%, -18px) scale(1.7);
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+
+.candle-rack {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 26px;
+  padding-top: 8px;
+  overflow: visible;
+}
+
+.candle-unit {
+  position: relative;
+  width: 6px;
+  height: 19px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: visible;
+}
+
+.candle-body {
+  position: relative;
+  width: 6px;
+  height: var(--wax-h, 18px);
+  border-radius: 2px 2px 1px 1px;
+  background: rgba(244, 236, 216, 0.14);
+  transition: height 0.45s ease, background 0.45s ease, opacity 0.45s ease;
+}
+
+.candle-unit.lit .candle-body {
+  background: linear-gradient(180deg, #fff2d4 0%, #ebd19e 42%, #be9b63 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.6), 0 0 5px rgba(255, 176, 72, 0.24);
+}
+
+.candle-unit.lit .candle-body::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 0.5px;
+  width: 1.5px;
+  height: var(--drip-h, 5px);
+  border-radius: 99px;
+  background: rgba(255, 245, 222, 0.65);
+}
+
+.candle-unit.spent .candle-body,
+.candle-unit.extinguishing .candle-body {
+  height: 9px;
+  background: linear-gradient(180deg, rgba(168, 152, 134, 0.34), rgba(88, 76, 66, 0.26));
+}
+
+.candle-wick {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--wax-h, 18px) - 1px);
+  width: 1.2px;
+  height: 3.5px;
+  transform: translateX(-50%);
+  background: #2b211a;
+  border-radius: 1px;
+  transition: bottom 0.45s ease;
+}
+
+.candle-unit.spent .candle-wick,
+.candle-unit.extinguishing .candle-wick {
+  bottom: 8px;
+  background: #1a1410;
+}
+
+.candle-aura {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--wax-h, 18px) - 2px);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 184, 72, 0.44) 0%, rgba(255, 128, 34, 0.12) 48%, transparent 74%);
+  animation: candleAuraPulse calc(2.6s * var(--dur-factor, 1)) ease-in-out var(--aura-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.candle-flame {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--wax-h, 18px) + 1px);
+  width: 6.5px;
+  height: 11px;
+  border-radius: 50% 50% 42% 42% / 64% 64% 36% 36%;
+  transform-origin: 50% 92%;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 78%, #fff8d2 0%, #ffb63e 46%, rgba(235, 92, 24, 0.72) 82%, transparent 100%);
+  filter: drop-shadow(0 0 3.5px rgba(255, 166, 48, 0.72));
+  animation: candleFlameCalm calc(1.9s * var(--dur-factor, 1)) ease-in-out var(--flame-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.candle-core {
+  position: absolute;
+  left: 50%;
+  bottom: 1.5px;
+  width: 3px;
+  height: 5.5px;
+  border-radius: 50% 50% 44% 44%;
+  background: radial-gradient(ellipse at 50% 72%, #ffffff 0%, #fff4bc 64%, rgba(255, 184, 62, 0) 100%);
+  animation: candleCoreDance calc(1.4s * var(--dur-factor, 1)) ease-in-out var(--core-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.candle-spark {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--wax-h, 18px) + 8px);
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: #ffe18e;
+  box-shadow: 0 0 4px rgba(255, 174, 52, 0.9);
+  animation: candleSparkRise calc(3.6s * var(--dur-factor, 1)) ease-out var(--spark-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+/* Tense urgency (3-5 tapers): brisker sway, amber-orange hue */
+.candles.urgency-tense .candle-aura {
+  background: radial-gradient(circle, rgba(255, 148, 48, 0.5) 0%, rgba(232, 86, 26, 0.16) 52%, transparent 76%);
+  animation-duration: calc(1.7s * var(--dur-factor, 1));
+}
+
+.candles.urgency-tense .candle-flame {
+  background: radial-gradient(ellipse at 50% 78%, #fff4c4 0%, #ff982e 48%, rgba(226, 62, 18, 0.84) 84%, transparent 100%);
+  animation-name: candleFlameTense;
+  animation-duration: calc(1.28s * var(--dur-factor, 1));
+}
+
+/* Critical urgency (<= 2 tapers): erratic desperate flicker, crimson ember glow */
+.candles.urgency-critical .candle-aura {
+  background: radial-gradient(circle, rgba(255, 92, 42, 0.62) 0%, rgba(214, 38, 22, 0.24) 55%, transparent 78%);
+  animation-duration: calc(1.05s * var(--dur-factor, 1));
+}
+
+.candles.urgency-critical .candle-flame {
+  background: radial-gradient(ellipse at 50% 78%, #fff1be 0%, #ff6a24 50%, rgba(204, 28, 16, 0.92) 86%, transparent 100%);
+  filter: drop-shadow(0 0 5px rgba(238, 62, 32, 0.9));
+  animation-name: candleFlameCritical;
+  animation-duration: calc(0.86s * var(--dur-factor, 1));
+}
+
+@keyframes candleAuraPulse {
+  0%,
+  100% {
+    transform: translate3d(-50%, 0, 0) scale(0.92);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translate3d(-50%, -1px, 0) scale(1.16);
+    opacity: 1;
+  }
+}
+
+@keyframes candleFlameCalm {
+  0%,
+  100% {
+    transform: translate3d(-50%, 0, 0) rotate(calc(var(--lean-sign, 1) * -2.2deg)) scale(1, 1);
+    opacity: 0.94;
+  }
+  32% {
+    transform: translate3d(-47%, -0.5px, 0) rotate(calc(var(--lean-sign, 1) * 3.2deg)) scale(0.95, 1.12);
+    opacity: 1;
+  }
+  68% {
+    transform: translate3d(-53%, 0.4px, 0) rotate(calc(var(--lean-sign, 1) * -3deg)) scale(1.04, 0.93);
+    opacity: 0.88;
+  }
+}
+
+@keyframes candleFlameTense {
+  0%,
+  100% {
+    transform: translate3d(-50%, 0, 0) rotate(calc(var(--lean-sign, 1) * -5deg)) scale(0.96, 0.96);
+    opacity: 0.9;
+  }
+  28% {
+    transform: translate3d(-44%, -0.8px, 0) rotate(calc(var(--lean-sign, 1) * 7.5deg)) scale(0.9, 1.2);
+    opacity: 1;
+  }
+  58% {
+    transform: translate3d(-55%, 0.8px, 0) rotate(calc(var(--lean-sign, 1) * -7deg)) scale(1.06, 0.84);
+    opacity: 0.82;
+  }
+  82% {
+    transform: translate3d(-46%, -0.4px, 0) rotate(calc(var(--lean-sign, 1) * 5.5deg)) scale(0.94, 1.12);
+    opacity: 0.98;
+  }
+}
+
+@keyframes candleFlameCritical {
+  0%,
+  100% {
+    transform: translate3d(-50%, 1px, 0) rotate(calc(var(--lean-sign, 1) * -9deg)) scale(0.84, 0.76);
+    opacity: 0.72;
+  }
+  20% {
+    transform: translate3d(-42%, -0.5px, 0) rotate(calc(var(--lean-sign, 1) * 12deg)) scale(0.88, 1.18);
+    opacity: 1;
+  }
+  44% {
+    transform: translate3d(-57%, 1.6px, 0) rotate(calc(var(--lean-sign, 1) * -13deg)) scale(0.78, 0.66);
+    opacity: 0.56;
+  }
+  68% {
+    transform: translate3d(-45%, 0, 0) rotate(calc(var(--lean-sign, 1) * 10deg)) scale(0.92, 1.08);
+    opacity: 0.96;
+  }
+  86% {
+    transform: translate3d(-54%, 1.2px, 0) rotate(calc(var(--lean-sign, 1) * -8deg)) scale(0.82, 0.72);
+    opacity: 0.64;
+  }
+}
+
+@keyframes candleCoreDance {
+  0%,
+  100% {
+    transform: translate3d(-50%, 0, 0) scale(1, 1);
+    opacity: 0.95;
+  }
+  35% {
+    transform: translate3d(-46%, -0.5px, 0) scale(0.86, 1.16);
+    opacity: 1;
+  }
+  70% {
+    transform: translate3d(-54%, 0.3px, 0) scale(1.08, 0.88);
+    opacity: 0.85;
+  }
+}
+
+@keyframes candleSparkRise {
+  0%,
+  66% {
+    transform: translate3d(-50%, 2px, 0) scale(0.5);
+    opacity: 0;
+  }
+  74% {
+    transform: translate3d(calc(-50% + var(--lean-sign, 1) * 1px), -2px, 0) scale(1);
+    opacity: 0.88;
+  }
+  88% {
+    transform: translate3d(calc(-50% - var(--lean-sign, 1) * 2.5px), -9px, 0) scale(0.75);
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(calc(-50% + var(--lean-sign, 1) * 1.5px), -14px, 0) scale(0.3);
     opacity: 0;
   }
 }
 
+/* Extinguish sequence: collapsed flame -> scattered sparks -> glowing wick ember -> dual smoke wisps */
+.candle-snuff-flame {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 7px;
+  height: 11px;
+  border-radius: 50% 50% 42% 42% / 64% 64% 36% 36%;
+  transform-origin: 50% 95%;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 78%, #fff6c2 0%, #ff982e 48%, rgba(226, 60, 20, 0.25) 100%);
+  animation: candleSnuffCollapse 0.32s cubic-bezier(0.42, 0, 0.9, 0.58) var(--snuff-delay, 0ms) both;
+  will-change: transform, opacity;
+}
+
+.candle-spark-burst {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: #ffd47a;
+  box-shadow: 0 0 5px rgba(255, 132, 36, 0.95);
+  will-change: transform, opacity;
+}
+
+.candle-spark-burst.burst-l {
+  animation: candleSparkBurstL 0.68s cubic-bezier(0.18, 0.72, 0.36, 1) calc(var(--snuff-delay, 0ms) + 70ms) both;
+}
+
+.candle-spark-burst.burst-r {
+  animation: candleSparkBurstR 0.74s cubic-bezier(0.18, 0.72, 0.36, 1) calc(var(--snuff-delay, 0ms) + 110ms) both;
+}
+
+.candle-ember {
+  position: absolute;
+  left: 50%;
+  bottom: 11px;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, #ff9648 0%, #d9361c 52%, rgba(126, 20, 12, 0) 100%);
+  filter: drop-shadow(0 0 4px rgba(235, 62, 32, 0.9));
+  animation: candleEmberGlow 1.15s ease-out calc(var(--snuff-delay, 0ms) + 120ms) both;
+  will-change: transform, opacity;
+}
+
+.candle-smoke {
+  position: absolute;
+  left: 50%;
+  bottom: 13px;
+  border-radius: 50% 46% 52% 48%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.candle-smoke.wisp-a {
+  width: 8px;
+  height: 16px;
+  background: radial-gradient(ellipse at 50% 62%, rgba(220, 234, 242, 0.86) 0%, rgba(182, 202, 214, 0.42) 56%, rgba(154, 174, 188, 0) 100%);
+  filter: blur(1.1px);
+  animation: candleSmokeWispA 1.75s cubic-bezier(0.22, 0.61, 0.36, 1) calc(var(--snuff-delay, 0ms) + 150ms) both;
+}
+
+.candle-smoke.wisp-b {
+  width: 11px;
+  height: 20px;
+  background: radial-gradient(ellipse at 50% 60%, rgba(206, 224, 236, 0.62) 0%, rgba(164, 186, 200, 0.28) 58%, rgba(140, 160, 174, 0) 100%);
+  filter: blur(2.1px);
+  animation: candleSmokeWispB 2.05s cubic-bezier(0.22, 0.61, 0.36, 1) calc(var(--snuff-delay, 0ms) + 280ms) both;
+}
+
+@keyframes candleSnuffCollapse {
+  0% {
+    transform: translate3d(-50%, 0, 0) scale(1.05, 1.05);
+    opacity: 1;
+  }
+  40% {
+    transform: translate3d(-46%, 1px, 0) scale(0.65, 0.52);
+    opacity: 0.88;
+  }
+  100% {
+    transform: translate3d(-50%, 3px, 0) scale(0.2, 0.08);
+    opacity: 0;
+  }
+}
+
+@keyframes candleSparkBurstL {
+  0% {
+    transform: translate3d(-50%, 0, 0) scale(0.5);
+    opacity: 0;
+  }
+  18% {
+    transform: translate3d(-9px, -8px, 0) scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-16px, -18px, 0) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes candleSparkBurstR {
+  0% {
+    transform: translate3d(-50%, 0, 0) scale(0.5);
+    opacity: 0;
+  }
+  20% {
+    transform: translate3d(8px, -10px, 0) scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(15px, -20px, 0) scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes candleEmberGlow {
+  0% {
+    transform: translate3d(-50%, 0, 0) scale(0.6);
+    opacity: 0;
+  }
+  18% {
+    transform: translate3d(-50%, 0, 0) scale(1.25);
+    opacity: 1;
+  }
+  52% {
+    transform: translate3d(-50%, 0, 0) scale(0.95);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0) scale(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes candleSmokeWispA {
+  0% {
+    transform: translate3d(-50%, 2px, 0) scale(0.45, 0.4) rotate(0deg);
+    opacity: 0;
+  }
+  16% {
+    transform: translate3d(-42%, -5px, 0) scale(0.85, 0.92) rotate(-8deg);
+    opacity: 0.9;
+  }
+  52% {
+    transform: translate3d(-66%, -18px, 0) scale(1.35, 1.45) rotate(11deg);
+    opacity: 0.62;
+  }
+  100% {
+    transform: translate3d(-24%, -36px, 0) scale(1.95, 2.05) rotate(-14deg);
+    opacity: 0;
+  }
+}
+
+@keyframes candleSmokeWispB {
+  0% {
+    transform: translate3d(-50%, 0, 0) scale(0.5, 0.45) rotate(0deg);
+    opacity: 0;
+  }
+  22% {
+    transform: translate3d(-58%, -8px, 0) scale(0.95, 1.05) rotate(10deg);
+    opacity: 0.68;
+  }
+  62% {
+    transform: translate3d(-30%, -24px, 0) scale(1.55, 1.65) rotate(-12deg);
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate3d(-64%, -44px, 0) scale(2.2, 2.25) rotate(15deg);
+    opacity: 0;
+  }
+}
+
+.candle-meta {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 .watch-tag {
-  margin-left: 7px;
   padding: 1px 7px;
   border-radius: 4px;
   font-size: 11px;
@@ -1202,23 +1678,64 @@ button {
   white-space: nowrap;
 }
 
+.watch-tag.urgency-tense {
+  color: #ffd79e;
+  border-color: rgba(235, 146, 56, 0.56);
+  background: rgba(235, 146, 56, 0.18);
+}
+
+.watch-tag.urgency-critical,
 .watch-tag.urgent {
   color: #ffd0c6;
   border-color: rgba(184, 51, 51, 0.78);
   background: rgba(139, 30, 30, 0.36);
 }
 
-.candles span {
-  margin-left: 4px;
+.candle-count {
   font-size: 12px;
   color: var(--paper-dim);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.candles.urgent span {
+.candle-count em {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.candle-count.urgency-tense em {
+  color: #ffcf8c;
+}
+
+.candle-count.urgency-critical,
+.candle-count.urgency-critical em {
   color: #ffbfb2;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.candle-alert-pill {
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffe2d8;
+  background: rgba(176, 36, 26, 0.85);
+  border: 1px solid rgba(255, 138, 118, 0.65);
+  animation: candleAlertPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes candleAlertPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
 }
 
 .candle-delta {
@@ -1249,6 +1766,10 @@ button {
   border: 1px solid rgba(184, 51, 51, 0.78);
 }
 
+.candle-delta.kind-miss.heavy {
+  box-shadow: 0 0 18px rgba(214, 48, 34, 0.55), 0 4px 14px rgba(0, 0, 0, 0.65);
+}
+
 .candle-delta.kind-free {
   color: #c4f2e5;
   background: rgba(14, 44, 38, 0.96);
@@ -1275,16 +1796,21 @@ button {
 }
 
 .watch-banner {
-  position: relative;
-  z-index: 10;
-  max-width: 720px;
-  margin: 8px auto 0;
+  position: fixed;
+  top: calc(var(--sticky-topbar-h, 66px) + 8px);
+  left: 0;
+  right: 0;
+  z-index: 24;
+  width: fit-content;
+  max-width: min(720px, calc(100vw - 24px));
+  margin: 0 auto;
   padding: 7px 14px;
   border-radius: 99px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
+  pointer-events: none;
   background: rgba(28, 20, 12, 0.94);
   border: 1px solid rgba(198, 156, 71, 0.48);
   color: #f6e0a8;
@@ -1308,22 +1834,31 @@ button {
   color: #ffd7cf;
 }
 
-.low-candle-vignette {
+.stage-candle-vignette {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 15;
-  background: radial-gradient(ellipse at center, transparent 58%, rgba(138, 22, 14, 0.28) 100%);
-  animation: lowCandleBreath 2.6s ease-in-out infinite;
+  z-index: 16;
+  transition: opacity 0.4s ease;
+}
+
+.app.candle-urgency-tense .stage-candle-vignette {
+  background: radial-gradient(ellipse at center, transparent 64%, rgba(124, 58, 14, 0.22) 100%);
+  opacity: 0.82;
+}
+
+.app.candle-urgency-critical .stage-candle-vignette {
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(146, 20, 14, 0.36) 100%);
+  animation: lowCandleBreath 2.2s ease-in-out infinite;
 }
 
 @keyframes lowCandleBreath {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.46;
   }
   50% {
-    opacity: 0.95;
+    opacity: 1;
   }
 }
 
@@ -2534,9 +3069,14 @@ button {
   padding: 14px;
   align-self: start;
   position: sticky;
-  top: 12px;
-  max-height: calc(100vh - 120px);
+  top: calc(var(--sticky-topbar-h, 66px) + 12px);
+  max-height: calc(100vh - var(--sticky-topbar-h, 66px) - 108px);
   overflow-y: auto;
+}
+
+.phase-playing .notes {
+  top: calc(var(--sticky-topbar-h, 66px) + 12px);
+  max-height: calc(100vh - var(--sticky-topbar-h, 66px) - 108px);
 }
 
 .notes header {
@@ -3492,6 +4032,396 @@ button {
   font-size: 14.5px !important;
 }
 
+/* ---------- Personalized Chronicle Entry (4 Western Archival Carriers, 100% Pure CSS) ---------- */
+.chronicle-entry {
+  margin-top: 22px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(198, 156, 71, 0.36);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
+}
+
+.chronicle-frame {
+  position: relative;
+  padding: 24px 26px 22px;
+  color: #211710;
+  font-family: var(--serif);
+}
+
+/* 1) Roman Papyrus Scroll (44 BC, 323 BC) */
+.chronicle-entry.carrier-roman-papyrus .chronicle-frame {
+  background-color: #e3c894;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(122, 74, 30, 0.065) 0px,
+      rgba(122, 74, 30, 0.065) 1px,
+      transparent 1px,
+      transparent 9px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(122, 74, 30, 0.045) 0px,
+      rgba(122, 74, 30, 0.045) 1px,
+      transparent 1px,
+      transparent 19px
+    ),
+    linear-gradient(180deg, #ecd6a8 0%, #e0c28b 54%, #d3ae6e 100%);
+  border-top: 8px solid #6b3d1a;
+  border-bottom: 8px solid #593114;
+  box-shadow: inset 0 0 32px rgba(96, 54, 18, 0.24);
+}
+
+/* 2) Medieval Illuminated Vellum Codex (1307, 1431, 1483) */
+.chronicle-entry.carrier-medieval-vellum .chronicle-frame {
+  background-color: #efe5ce;
+  background-image:
+    radial-gradient(ellipse at 25% 18%, rgba(255, 252, 242, 0.56), transparent 62%),
+    linear-gradient(180deg, #f5eedb 0%, #ebe0c6 56%, #e0d1af 100%);
+  border: 3px double rgba(146, 112, 44, 0.72);
+  box-shadow: inset 0 0 0 6px rgba(152, 31, 30, 0.14), inset 0 0 28px rgba(84, 58, 24, 0.16);
+}
+
+/* 3) Renaissance Letterpress Folio (1478, 1560, 1567, 1593) */
+.chronicle-entry.carrier-renaissance-folio .chronicle-frame {
+  background-color: #eee7d7;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(74, 60, 44, 0.045) 0px,
+      rgba(74, 60, 44, 0.045) 1px,
+      transparent 1px,
+      transparent 16px
+    ),
+    linear-gradient(180deg, #f5f0e4 0%, #eae2cf 58%, #dfd3bc 100%);
+  border: 2px solid rgba(46, 36, 28, 0.65);
+  box-shadow: inset 0 0 0 5px rgba(245, 240, 228, 0.7), inset 0 0 0 6px rgba(46, 36, 28, 0.28);
+}
+
+/* 4) Enlightenment Bastille Secret Dossier (1703) */
+.chronicle-entry.carrier-enlightenment-dossier .chronicle-frame {
+  background-color: #e7decb;
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 34px,
+      rgba(150, 34, 28, 0.34) 34px,
+      rgba(150, 34, 28, 0.34) 36px,
+      transparent 36px,
+      transparent 39px,
+      rgba(150, 34, 28, 0.16) 39px,
+      rgba(150, 34, 28, 0.16) 40px,
+      transparent 40px
+    ),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0px,
+      transparent 31px,
+      rgba(78, 66, 52, 0.07) 31px,
+      rgba(78, 66, 52, 0.07) 32px
+    ),
+    linear-gradient(180deg, #efe8d7 0%, #e4dac4 56%, #d7c9ae 100%);
+  padding-left: 52px;
+  border: 2px solid rgba(74, 61, 49, 0.55);
+  box-shadow: inset 0 0 26px rgba(56, 42, 26, 0.18);
+}
+
+.chronicle-rubric {
+  border-bottom: 1.5px solid rgba(110, 74, 36, 0.3);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+
+.chronicle-rubric-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chronicle-folio-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8f221b;
+}
+
+.chronicle-carrier-tag {
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(52, 36, 20, 0.1);
+  border: 1px solid rgba(94, 66, 36, 0.3);
+  color: #4b351e;
+}
+
+.chronicle-dateline {
+  margin-top: 6px;
+  font-size: 19px;
+  font-weight: 700;
+  color: #1c130c;
+  line-height: 1.3;
+}
+
+.chronicle-office-row {
+  margin-top: 4px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #543e27;
+}
+
+.chronicle-office-row em {
+  color: #7c241d;
+  font-style: italic;
+}
+
+.chronicle-articles {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chronicle-article {
+  padding-bottom: 11px;
+  border-bottom: 1px dashed rgba(102, 72, 40, 0.24);
+}
+
+.chronicle-article:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.chronicle-article-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+.chronicle-article-num {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8b2019;
+}
+
+.chronicle-stance {
+  font-family: var(--sans);
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid transparent;
+}
+
+.chronicle-stance.kind-truth {
+  color: #195645;
+  background: rgba(25, 86, 69, 0.12);
+  border-color: rgba(25, 86, 69, 0.38);
+}
+
+.chronicle-stance.kind-official {
+  color: #754e14;
+  background: rgba(117, 78, 20, 0.12);
+  border-color: rgba(117, 78, 20, 0.38);
+}
+
+.chronicle-stance.kind-scapegoat {
+  color: #8f1f1b;
+  background: rgba(143, 31, 27, 0.12);
+  border-color: rgba(143, 31, 27, 0.42);
+}
+
+.chronicle-stance.kind-doubt {
+  color: #4f463c;
+  background: rgba(79, 70, 60, 0.11);
+  border-color: rgba(79, 70, 60, 0.34);
+}
+
+.chronicle-article-prose {
+  font-size: 15px;
+  line-height: 1.72;
+  color: #211710;
+}
+
+.chronicle-entry.carrier-medieval-vellum .chronicle-article:first-child .chronicle-article-prose::first-letter {
+  float: left;
+  font-size: 40px;
+  line-height: 0.85;
+  padding: 4px 8px 2px 0;
+  font-weight: 900;
+  color: #961e1d;
+}
+
+.chronicle-colophon {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1.5px solid rgba(110, 74, 36, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.chronicle-colophon-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chronicle-colophon-kicker {
+  font-family: var(--sans);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8b2019;
+}
+
+.chronicle-colophon-copy p {
+  font-size: 14.5px;
+  line-height: 1.65;
+  font-style: italic;
+  color: #36271a;
+}
+
+.chronicle-signature {
+  font-family: var(--sans);
+  font-size: 11.5px;
+  color: #5e4b36;
+  font-weight: 600;
+}
+
+.chronicle-wax-seal {
+  flex-shrink: 0;
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 6px;
+  transform: rotate(-7deg);
+  background: radial-gradient(circle at 32% 28%, #c63b31 0%, #8a1b17 66%, #560d0b 100%);
+  border: 2px solid rgba(246, 212, 146, 0.42);
+  box-shadow: inset 0 0 0 4px rgba(246, 212, 146, 0.18), 0 6px 16px rgba(38, 12, 8, 0.42);
+  color: #fae5b8;
+}
+
+.chronicle-wax-seal strong {
+  font-size: 26px;
+  line-height: 1;
+  font-weight: 900;
+}
+
+.chronicle-wax-seal span {
+  margin-top: 3px;
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.15;
+}
+
+.chronicle-export-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: rgba(20, 14, 10, 0.94);
+  border-top: 1px solid rgba(198, 156, 71, 0.3);
+}
+
+.chronicle-export-note {
+  font-size: 12px;
+  color: var(--paper-dim);
+}
+
+.chronicle-card-notice {
+  padding: 0 16px 10px;
+  background: rgba(20, 14, 10, 0.94);
+  font-size: 12px;
+  color: var(--jade);
+}
+
+.dec-btn-parchment {
+  border: 1px solid rgba(228, 190, 108, 0.65);
+  background: linear-gradient(180deg, rgba(228, 190, 108, 0.24), rgba(164, 120, 44, 0.22));
+  color: #fff2cc;
+  transition: all 0.16s;
+}
+
+.dec-btn-parchment:hover:not(:disabled) {
+  border-color: #f6dc9c;
+  background: linear-gradient(180deg, rgba(228, 190, 108, 0.36), rgba(164, 120, 44, 0.34));
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.dec-btn-parchment:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Offline Parchment Card Preview Modal */
+.verdict-card-modal-box {
+  width: min(520px, 100%);
+}
+
+.verdict-card-preview-frame {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--gold-soft);
+  background: #0d0907;
+  max-height: 60vh;
+  display: flex;
+  justify-content: center;
+}
+
+.verdict-card-preview-frame img {
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+  object-fit: contain;
+  display: block;
+}
+
+.verdict-card-modal-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.verdict-card-modal-actions a.btn-primary {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
 .compare {
   margin-top: 22px;
 }
@@ -4186,29 +5116,84 @@ button {
   }
 
   .topbar {
-    margin: 0 8px;
-    padding: 8px 10px;
-    gap: 8px;
+    margin: 0;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+    gap: 5px 8px;
     flex-wrap: wrap;
+    border-radius: 0;
+  }
+
+  .topbar.topbar-sticky {
+    padding-top: calc(6px + env(safe-area-inset-top));
+  }
+
+  .topbar .brand {
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .topbar .dec-wax-svg {
+    width: 26px;
+    height: 26px;
   }
 
   .brand-name {
-    font-size: 15px;
+    font-size: 14.5px;
+    letter-spacing: 0.1em;
   }
 
   .brand-name em {
-    max-width: 170px;
+    font-size: 10px;
+    max-width: 38vw;
   }
 
   .candles {
     order: 3;
     width: 100%;
     margin-left: 0;
+    justify-content: space-between;
+    padding: 3px 8px;
+    gap: 5px;
+    flex-wrap: nowrap;
   }
 
-  .candles i {
-    width: 5px;
-    height: 14px;
+  .candle-rack {
+    gap: 3.5px;
+    height: 22px;
+    padding-top: 5px;
+  }
+
+  .candle-unit {
+    width: 5.5px;
+    height: 17px;
+  }
+
+  .candle-body {
+    width: 5.5px;
+    height: calc(var(--wax-h, 18px) - 3px);
+  }
+
+  .candle-unit.spent .candle-body,
+  .candle-unit.extinguishing .candle-body {
+    height: 8px;
+  }
+
+  .candle-meta {
+    gap: 4px;
+  }
+
+  .watch-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+  }
+
+  .candle-count {
+    font-size: 11px;
+  }
+
+  .candle-alert-pill {
+    font-size: 9.5px;
+    padding: 1px 5px;
   }
 
   .top-tools {
@@ -4268,16 +5253,18 @@ button {
 
   .mobile-tabs {
     position: sticky;
-    top: 0;
+    top: var(--sticky-topbar-h, 76px);
     z-index: 15;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 5px;
     padding: 6px;
-    background: var(--lacquer-2);
+    background: rgba(34, 25, 18, 0.95);
     border: 1px solid var(--line);
     border-radius: 10px;
-    backdrop-filter: blur(8px);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 6px 16px rgba(6, 4, 2, 0.45);
   }
 
   .mobile-tab {
@@ -4360,7 +5347,8 @@ button {
     grid-template-columns: 1fr;
   }
 
-  .notes {
+  .notes,
+  .phase-playing .notes {
     display: none;
     position: fixed;
     inset: auto 0 0 0;
@@ -4369,6 +5357,7 @@ button {
     border-radius: 16px 16px 0 0;
     max-height: 86vh;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .notes.open {
@@ -4464,6 +5453,30 @@ button {
     padding: 16px 14px;
   }
 
+  .chronicle-frame {
+    padding: 18px 14px 16px;
+  }
+
+  .chronicle-entry.carrier-enlightenment-dossier .chronicle-frame {
+    padding-left: 38px;
+  }
+
+  .chronicle-dateline {
+    font-size: 16.5px;
+  }
+
+  .chronicle-colophon {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .chronicle-wax-seal {
+    align-self: flex-end;
+    width: 72px;
+    height: 72px;
+  }
+
   .compare-row {
     grid-template-columns: 1fr;
   }
@@ -4476,6 +5489,20 @@ button {
     left: 12px;
     right: 12px;
     max-width: none;
+  }
+}
+
+/* Ultra-narrow screens (<= 359px): allow tapers meta to wrap cleanly */
+@media (max-width: 359px) {
+  .candles {
+    flex-wrap: wrap;
+  }
+}
+
+/* Reddit App embedded short viewports / iframe height caps */
+@media (max-height: 520px) and (max-width: 860px) {
+  .mobile-tabs {
+    position: static;
   }
 }
 
