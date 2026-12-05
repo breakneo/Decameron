@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { InitResponse } from '../../shared/apiTypes';
 import { weaveChronicleEntry } from '../../shared/chronicleWeave';
 import type { GameState } from '../../shared/types';
-import { getCaseCoverArt, getVerdictArt } from '../art';
+import { getCaseCoverArt, getEndingArt } from '../art';
 import { resolveEndingVoiceKey, voiceEngine } from '../audio/voiceEngine';
 import { buildArchivalPosterPreview } from '../utils/verdictCardCanvas';
 import { CourtOfReddit } from './CourtOfReddit';
@@ -82,7 +82,8 @@ export const EndingScreen: React.FC<{
     };
   }, [speakEnding]);
 
-  const heroArt = getVerdictArt(state.caseDef.id) ?? getCaseCoverArt(state.caseDef.id);
+  const heroArt =
+    getEndingArt(state.caseDef.id, e.id) ?? getCaseCoverArt(state.caseDef.id);
 
   const handleOpenPosterPreview = useCallback(async () => {
     if (downloadingCard) return;

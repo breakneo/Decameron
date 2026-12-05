@@ -35,7 +35,7 @@ import {
 } from '../shared/progression';
 import { buildVerdictShareCard } from '../shared/shareCard';
 import type { GameState, TestimonySlip, WitnessState } from '../shared/types';
-import { getCaseCoverArt, getEvidenceArt } from './art';
+import { getCaseCoverArt, getEvidenceArt, getRelatedFigureArt } from './art';
 import { soundEngine } from './audio/soundEngine';
 import {
   resolveEvidenceVoiceKey,
@@ -246,17 +246,18 @@ export const App: React.FC = () => {
   useEffect(() => {
     window.scrollTo({ top: 0 });
     const theme = state.caseDef.bgmTheme;
+    const cid = state.caseDef.id;
     if (!musicMuted) {
       if (state.phase === 'opening') {
-        soundEngine.playCue('opening', theme);
+        soundEngine.playCue('opening', theme, cid);
       } else if (
         state.phase === 'briefing' ||
         state.phase === 'playing' ||
         state.phase === 'verdict'
       ) {
-        soundEngine.playCue('play', theme);
+        soundEngine.playCue('play', theme, cid);
       } else if (state.phase === 'ended') {
-        soundEngine.playCue('ending', theme);
+        soundEngine.playCue('ending', theme, cid);
       }
     }
     if (
@@ -343,7 +344,7 @@ export const App: React.FC = () => {
       initData.savedSession.phase !== 'ended'
     ) {
       const restored = hydrateGameState(caseDef, initData.savedSession);
-      if (!musicMuted) soundEngine.playCue('play', caseDef.bgmTheme);
+      if (!musicMuted) soundEngine.playCue('play', caseDef.bgmTheme, caseDef.id);
       setState(restored);
       return;
     }
@@ -352,7 +353,7 @@ export const App: React.FC = () => {
       masterVariant: caseId === initData?.dailyCaseId ? initData.masterVariant : false,
       initialPhase: 'opening',
     });
-    if (!musicMuted) soundEngine.playCue('opening', caseDef.bgmTheme);
+    if (!musicMuted) soundEngine.playCue('opening', caseDef.bgmTheme, caseDef.id);
     setState(fresh);
     saveProgress(fresh);
   };
@@ -1164,18 +1165,26 @@ export const App: React.FC = () => {
             <>
               <div className="briefing-section-title">Key Historical Figures</div>
               <div className={`briefing-related count-${state.caseDef.relatedFigures.length}`}>
-                {state.caseDef.relatedFigures.map((fig) => (
-                  <div className="rel-card" key={fig.id}>
-                    <div className="rel-meta">
-                      <div className="rel-head">
-                        <strong>{fig.name}</strong>
-                        <em className="rel-tag">{fig.relationTag}</em>
+                {state.caseDef.relatedFigures.map((fig) => {
+                  const figArt = getRelatedFigureArt(state.caseDef.id, fig.id);
+                  return (
+                    <div className="rel-card" key={fig.id}>
+                      {figArt && (
+                        <div className="rel-avatar">
+                          <img src={figArt} alt={fig.name} draggable={false} loading="lazy" />
+                        </div>
+                      )}
+                      <div className="rel-meta">
+                        <div className="rel-head">
+                          <strong>{fig.name}</strong>
+                          <em className="rel-tag">{fig.relationTag}</em>
+                        </div>
+                        <span className="rel-title">{fig.title}</span>
+                        <p className="rel-bio">{fig.bio}</p>
                       </div>
-                      <span className="rel-title">{fig.title}</span>
-                      <p className="rel-bio">{fig.bio}</p>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </>
           )}

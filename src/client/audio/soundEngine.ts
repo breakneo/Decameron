@@ -1,5 +1,6 @@
 import type { BgmTheme } from '../../shared/types';
 import { AVAILABLE_BGM_URLS } from './staticVoiceMap';
+import { CASE_BGM_URLS } from './caseBgmMap';
 
 export type BgmCue = 'opening' | 'play' | 'ending';
 
@@ -528,12 +529,24 @@ class DecameronSoundEngine {
     safeDisconnect([src]);
   }
 
-  public playCue(cue: BgmCue, theme: BgmTheme = 'crown-chamber') {
+  private currentBgmKey: string | null = null;
+
+  public playCue(cue: BgmCue, theme: BgmTheme = 'crown-chamber', caseId?: string) {
     const ctx = this.ensure();
     if (!ctx || !this.musicBus) return;
-    if (this.cue === cue && this.theme === theme && (this.timer !== null || this.bgmSrc)) return;
+    const staticUrl = (caseId ? CASE_BGM_URLS[caseId] : undefined) ?? AVAILABLE_BGM_URLS[theme];
+    const bgmKey = staticUrl ?? `${theme}:${cue}`;
+    if (
+      this.cue === cue &&
+      this.theme === theme &&
+      this.currentBgmKey === bgmKey &&
+      (this.timer !== null || this.bgmSrc)
+    ) {
+      return;
+    }
     this.cue = cue;
     this.theme = theme;
+    this.currentBgmKey = bgmKey;
     this.step = 0;
 
     if (this.timer !== null) {
@@ -543,7 +556,6 @@ class DecameronSoundEngine {
     this.stopBgmFile();
 
     const seq = ++this.bgmSeq;
-    const staticUrl = AVAILABLE_BGM_URLS[theme];
     if (staticUrl && typeof fetch !== 'undefined') {
       void this.tryStartStaticBgm(staticUrl, seq).then((ok) => {
         if (!ok && this.bgmSeq === seq && this.cue !== null) {

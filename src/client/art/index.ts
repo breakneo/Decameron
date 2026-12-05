@@ -1,15 +1,26 @@
 import type { EmotionMood } from '../../shared/types';
 import { CASE_ART_PART1, type ArtMood, type CaseArtEntry } from './caseArtPart1';
 import { CASE_ART_PART2 } from './caseArtPart2';
+import { CASE_ART_EXTRAS_PART1 } from './caseArtExtrasPart1';
+import { CASE_ART_EXTRAS_PART2 } from './caseArtExtrasPart2';
 
 export type { ArtMood, CaseArtEntry };
 export type PortraitMoodInput = EmotionMood | ArtMood;
 
 type FlexibleCaseArt = CaseArtEntry & Record<string, unknown>;
+type CaseArtExtrasEntry = {
+  figures?: Record<string, string>;
+  endings?: Record<string, string>;
+};
 
 const MERGED_CASE_ART: Record<string, FlexibleCaseArt> = {
   ...(CASE_ART_PART1 as Record<string, FlexibleCaseArt>),
   ...(CASE_ART_PART2 as Record<string, FlexibleCaseArt>),
+};
+
+const MERGED_CASE_EXTRAS: Record<string, CaseArtExtrasEntry> = {
+  ...(CASE_ART_EXTRAS_PART1 as Record<string, CaseArtExtrasEntry>),
+  ...(CASE_ART_EXTRAS_PART2 as Record<string, CaseArtExtrasEntry>),
 };
 
 export function normalizeArtMood(mood: PortraitMoodInput): ArtMood {
@@ -69,4 +80,18 @@ export function getVerdictArt(caseId: string): string | undefined {
   if (!entry) return undefined;
   if (typeof entry.verdictBg === 'string') return entry.verdictBg;
   return typeof entry.verdict_bg === 'string' ? (entry.verdict_bg as string) : undefined;
+}
+
+export function getRelatedFigureArt(caseId: string, figId: string): string | undefined {
+  const entry = MERGED_CASE_EXTRAS[caseId];
+  if (!entry?.figures) return undefined;
+  return typeof entry.figures[figId] === 'string' ? entry.figures[figId] : undefined;
+}
+
+export function getEndingArt(caseId: string, endingId: string): string | undefined {
+  const entry = MERGED_CASE_EXTRAS[caseId];
+  if (entry?.endings && typeof entry.endings[endingId] === 'string') {
+    return entry.endings[endingId];
+  }
+  return getVerdictArt(caseId);
 }

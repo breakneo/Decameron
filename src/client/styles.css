@@ -5350,8 +5350,29 @@ button {
 }
 
 .rel-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   background: rgba(247, 239, 220, 0.76);
   border-color: rgba(184, 138, 56, 0.52);
+}
+
+.rel-avatar {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1.5px solid rgba(184, 138, 56, 0.68);
+  box-shadow: 0 2px 8px rgba(35, 25, 20, 0.24);
+  background: #231914;
+}
+
+.rel-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .rel-head strong {
