@@ -3,6 +3,12 @@ import type { InitResponse } from '../shared/apiTypes';
 import { getCaseById } from '../shared/cases';
 import { buildCrosstalk, type CrosstalkEvent } from '../shared/crosstalk';
 import {
+  getUtcDayId,
+  resolveDailyTrial,
+  resolveRecommendedCase,
+  type DailyTrialAssignment,
+} from '../shared/dailySchedule';
+import {
   applyClash,
   buildDeterministicProposal,
   computeTrialScore,
@@ -45,6 +51,7 @@ import { HomeCover } from './components/HomeCover';
 import { OnboardingTour } from './components/OnboardingTour';
 import { OpeningCinematic } from './components/OpeningCinematic';
 import { Portrait } from './components/Portrait';
+import { SettingsModal } from './components/SettingsModal';
 import { VerdictDesk } from './components/VerdictDesk';
 import { WaxTapersBar } from './components/WaxTapersBar';
 import { WeatherOverlay } from './components/WeatherOverlay';
@@ -90,6 +97,7 @@ export const App: React.FC = () => {
   const [musicMuted, setMusicMuted] = useState(false);
   const [voiceSnap, setVoiceSnap] = useState(() => voiceEngine.getSnapshot());
   const [sourcesCaseId, setSourcesCaseId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<string>(
@@ -149,24 +157,36 @@ export const App: React.FC = () => {
       if (!alive) return;
       setInitData(data);
       setCommentPosted(Boolean(data.todaySubmission?.commentPosted));
-      setSelectedCaseId(data.dailyCaseId);
-      const caseDef = getCaseById(data.dailyCaseId);
-      setMobileTab(caseDef.npcs[0].id);
+      const dailyAssignment: DailyTrialAssignment = {
+        dayId: data.dayId,
+        nightNumber: data.nightNumber,
+        caseId: data.dailyCaseId,
+        masterVariant: data.masterVariant,
+      };
+      const rec = resolveRecommendedCase(data.profile.solvedCaseIds ?? [], dailyAssignment);
+      setSelectedCaseId(rec.caseId);
+      const activeCaseDef = getCaseById(
+        data.savedSession && data.savedSession.phase !== 'splash' && data.savedSession.phase !== 'ended'
+          ? data.savedSession.caseId
+          : rec.caseId
+      );
+      setMobileTab(activeCaseDef.npcs[0].id);
 
       const params =
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const expanded = params?.get('view') === 'expanded';
 
-      if (data.savedSession && data.savedSession.caseId === caseDef.id) {
-        const restored = hydrateGameState(caseDef, data.savedSession);
+      if (data.savedSession && data.savedSession.caseId === activeCaseDef.id) {
+        const restored = hydrateGameState(activeCaseDef, data.savedSession);
         if (expanded && restored.phase === 'splash') {
           restored.phase = 'opening';
         }
         setState(restored);
       } else {
         setState(
-          createInitialGameState(caseDef, {
-            masterVariant: data.masterVariant,
+          createInitialGameState(activeCaseDef, {
+            masterVariant:
+              activeCaseDef.id === data.dailyCaseId ? data.masterVariant : false,
             initialPhase: expanded ? 'opening' : 'splash',
           })
         );
@@ -266,9 +286,25 @@ export const App: React.FC = () => {
     voiceEngine.setEnabled(!voiceSnap.enabled);
   };
 
+  const dailyAssignment = useMemo<DailyTrialAssignment>(() => {
+    if (initData) {
+      return {
+        dayId: initData.dayId,
+        nightNumber: initData.nightNumber,
+        caseId: initData.dailyCaseId,
+        masterVariant: initData.masterVariant,
+      };
+    }
+    return resolveDailyTrial(getUtcDayId());
+  }, [initData]);
+
   const dailyCase = useMemo(
-    () => getCaseById(initData?.dailyCaseId ?? 'ides-of-march'),
-    [initData?.dailyCaseId]
+    () => getCaseById(dailyAssignment.caseId),
+    [dailyAssignment.caseId]
+  );
+  const recommended = useMemo(
+    () => resolveRecommendedCase(initData?.profile.solvedCaseIds ?? [], dailyAssignment),
+    [initData?.profile.solvedCaseIds, dailyAssignment]
   );
   const selectedCase = useMemo(() => getCaseById(selectedCaseId), [selectedCaseId]);
 
@@ -346,6 +382,7 @@ export const App: React.FC = () => {
     soundEngine.stopBgm();
     setNotesOpen(false);
     setTourOpen(false);
+    setSettingsOpen(false);
     setSourcesCaseId(null);
     setStuckHintState(null);
     clearCandleFx();
@@ -609,11 +646,12 @@ export const App: React.FC = () => {
     }
   };
 
-  // --- Reader entries (last 2 selected cards or hover preview) ---
+  // --- Reader entries (selected cards + focused hover/tap preview) ---
   type ReaderEntry =
     | {
         id: string;
         label: string;
+        speakerIdentity: string;
         speechId: string;
         idKey: string | null;
         locked: boolean;
@@ -623,6 +661,7 @@ export const App: React.FC = () => {
     | {
         id: string;
         label: string;
+        speakerIdentity: string;
         speechId: string;
         idKey: string;
         locked: false;
@@ -634,9 +673,11 @@ export const App: React.FC = () => {
     (id: string): ReaderEntry | null => {
       const slip = state.slips.find((s) => s.id === id);
       if (slip) {
+        const witness = state.npcs.find((n) => n.id === slip.npcId);
         return {
           id: slip.id,
           label: getCardLabel(state, id),
+          speakerIdentity: witness ? `${witness.name} · ${witness.title}` : 'Sworn Witness',
           speechId: `slip-${slip.id}-v${slip.version}`,
           idKey: resolveSlipVoiceKey(state, slip),
           locked: Boolean(slip.locked),
@@ -648,6 +689,7 @@ export const App: React.FC = () => {
         return {
           id: ev.id,
           label: `Relic · ${ev.title}`,
+          speakerIdentity: 'Sealed Physical Exhibit',
           speechId: `ev-${ev.id}`,
           idKey: resolveEvidenceVoiceKey(state.caseDef.id, ev.id),
           locked: false,
@@ -660,9 +702,18 @@ export const App: React.FC = () => {
   );
 
   const readerEntries = useMemo(() => {
-    if (state.selectedIds.length > 0) {
+    if (state.selectedIds.length >= 2) {
       return state.selectedIds
         .slice(-2)
+        .map((id) => resolveReaderEntry(id))
+        .filter((x): x is ReaderEntry => x !== null);
+    }
+    if (state.selectedIds.length === 1) {
+      const ids = [state.selectedIds[0]];
+      if (state.focusedCardId && state.focusedCardId !== state.selectedIds[0]) {
+        ids.push(state.focusedCardId);
+      }
+      return ids
         .map((id) => resolveReaderEntry(id))
         .filter((x): x is ReaderEntry => x !== null);
     }
@@ -837,6 +888,7 @@ export const App: React.FC = () => {
           }
         }}
         onMouseEnter={() => setState((s) => ({ ...s, focusedCardId: slip.id }))}
+        onFocus={() => setState((s) => ({ ...s, focusedCardId: slip.id }))}
       >
         <div className="slip-shade" />
         <div className="slip-top">
@@ -876,9 +928,6 @@ export const App: React.FC = () => {
           {slip.history.length > 0 && <s>{slip.history[slip.history.length - 1]}</s>}
           <strong>{slip.summary}</strong>
         </div>
-        <p className="slip-snippet">
-          {slip.locked ? slip.unlockHint : slip.currentText}
-        </p>
         {sel && <span className="slip-badge">{state.selectedIds.indexOf(slip.id) + 1}</span>}
       </div>
     );
@@ -968,15 +1017,16 @@ export const App: React.FC = () => {
         <HomeCover
           selectedCase={selectedCase}
           dailyCase={dailyCase}
+          recommended={recommended}
           initData={initData}
-          musicMuted={musicMuted}
-          voiceEnabled={voiceSnap.enabled}
           onSelectCase={handleSelectShelfCase}
+          onBeginRecommended={(e, restart) =>
+            void startDossier(e, recommended.caseId, Boolean(restart))
+          }
           onBeginDaily={(e, restart) => void startDossier(e, dailyCase.id, Boolean(restart))}
           onStartCase={(e, cid) => void startDossier(e, cid, true)}
           onOpenSources={(cid) => setSourcesCaseId(cid)}
-          onToggleMusic={toggleMusic}
-          onToggleVoice={toggleVoice}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
       )}
 
@@ -993,7 +1043,7 @@ export const App: React.FC = () => {
           data-sticky="true"
         >
           <button type="button" className="brand" onClick={goHome} title="Return to Shelf">
-            <WaxSealCrest label="X" size={34} />
+            <WaxSealCrest size={34} />
             <span className="brand-name">
               DECAMERON
               <em>
@@ -1022,37 +1072,26 @@ export const App: React.FC = () => {
             >
               Sources
             </button>
-            <button
-              type="button"
-              className={`btn-ghost sm ${voiceSnap.enabled ? 'active-tool' : 'dim-tool'}`}
-              onClick={toggleVoice}
-              title="Toggle witness and narrator voice recordings"
-            >
-              {voiceSnap.enabled ? 'Voice On' : 'Voice Off'}
-            </button>
-            <button
-              type="button"
-              className={`btn-ghost sm ${!musicMuted ? 'active-tool' : 'dim-tool'}`}
-              onClick={toggleMusic}
-              title="Toggle chamber music and courtroom sound effects"
-            >
-              {musicMuted ? 'Music Off' : 'Music On'}
-            </button>
-            {state.phase === 'playing' && isOnboardingAvailable(state.caseDef.id) && (
+            {state.phase === 'playing' && (
               <button
                 type="button"
-                className="btn-ghost sm tour-trigger"
-                onClick={() => {
-                  voiceEngine.stop();
-                  setMobileTab(state.caseDef.npcs[0].id);
-                  setTourOpen(true);
-                }}
-                title="Interactive Chronicler's Guide"
+                className="btn-ghost sm mobile-only"
+                onClick={() => setNotesOpen(true)}
+                title="Open Chronicler's Ledger"
               >
-                <span className="pc-label">Guide</span>
-                <span className="mob-label">?</span>
+                Ledger {provenCount}/{state.caseDef.facts.length}
               </button>
             )}
+            <button
+              type="button"
+              className="btn-ghost sm settings-trigger-btn"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Open Chamber Settings"
+              title="Chamber Settings"
+            >
+              <span aria-hidden="true">⚙</span>
+              <span className="pc-label">Settings</span>
+            </button>
             {state.phase === 'playing' && (
               <button
                 type="button"
@@ -1065,7 +1104,7 @@ export const App: React.FC = () => {
                   setState((s) => ({ ...s, phase: 'verdict', cutscene: null }));
                 }}
               >
-                Verdict
+                Draft Verdict
               </button>
             )}
           </div>
@@ -1378,9 +1417,9 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            {/* DUAL FULL-QUOTE READER (with GlossText + Voice Replay) */}
+            {/* DUAL FULL-QUOTE FOCUS STATEMENT BAR (with GlossText + Voice Replay) */}
             <div
-              className={`reader ${readerEntries.length >= 2 ? 'dual' : ''}`}
+              className={`reader focus-statement-bar ${readerEntries.length >= 2 ? 'dual' : ''}`}
               data-tour="reader"
             >
               {readerEntries.length > 0 ? (
@@ -1408,7 +1447,7 @@ export const App: React.FC = () => {
                         ? readerEntries.length >= 2
                           ? 'Second Pick'
                           : 'Selected'
-                        : 'Preview';
+                        : 'Focus Preview';
 
                     return (
                       <div
@@ -1422,6 +1461,7 @@ export const App: React.FC = () => {
                             {slotTag}
                           </span>
                           <span className="reader-label">{entry.label}</span>
+                          <span className="reader-speaker">{entry.speakerIdentity}</span>
                           {voiceSnap.enabled && !entry.locked && hasEntryVoice && (
                             <button
                               type="button"
@@ -1524,6 +1564,7 @@ export const App: React.FC = () => {
                       }
                     }}
                     onMouseEnter={() => setState((s) => ({ ...s, focusedCardId: ev.id }))}
+                    onFocus={() => setState((s) => ({ ...s, focusedCardId: ev.id }))}
                   >
                     <RelicSeal
                       artKey={ev.artKey}
@@ -1714,6 +1755,26 @@ export const App: React.FC = () => {
           onClose={() => setSourcesCaseId(null)}
         />
       )}
+
+      {/* UNIFIED CHAMBER SETTINGS MODAL */}
+      <SettingsModal
+        open={settingsOpen}
+        musicMuted={musicMuted}
+        voiceEnabled={voiceSnap.enabled}
+        canReplayGuide={state.phase === 'playing' && isOnboardingAvailable(state.caseDef.id)}
+        inGame={inGame}
+        caseTitle={state.caseDef.title}
+        onToggleMusic={toggleMusic}
+        onToggleVoice={toggleVoice}
+        onReplayGuide={() => {
+          voiceEngine.stop();
+          setMobileTab(state.caseDef.npcs[0].id);
+          setTourOpen(true);
+        }}
+        onRestartVigil={handleRestartCase}
+        onReturnShelf={goHome}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 };

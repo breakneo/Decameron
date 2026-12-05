@@ -10,6 +10,7 @@ import {
   IRON_MASK_CASE,
   JOAN_OF_ARC_CASE,
   PLAYABLE_CASE_LIST,
+  SEASON_ONE_CATALOG,
 } from '../../shared/cases';
 import {
   CHRONICLE_CARRIERS,
@@ -17,6 +18,11 @@ import {
   weaveChronicleEntry,
   type ChronicleCarrierId,
 } from '../../shared/chronicleWeave';
+import {
+  EPOCH_UTC_ISO,
+  resolveDailyTrial,
+  resolveRecommendedCase,
+} from '../../shared/dailySchedule';
 import {
   createInitialGameState,
   DOUBT,
@@ -30,9 +36,15 @@ import {
   getWatchInfo,
   shouldShowBriefingRules,
 } from '../../shared/progression';
+import { WaxSealCrest } from '../components/ClassicalEmblem';
 import { EndingScreen } from '../components/EndingScreen';
+import { SettingsModal } from '../components/SettingsModal';
 import { WaxTapersBar } from '../components/WaxTapersBar';
-import { wrapEnglishLines } from '../utils/verdictCardCanvas';
+import {
+  buildVerdictCardFilename,
+  isSameOriginLocalAsset,
+  wrapEnglishLines,
+} from '../utils/verdictCardCanvas';
 
 const CJK_REGEX = /[\u4e00-\u9fff]/;
 const BANNED_TECH_REGEX = /\b(AI|LLM|Model|System|Bot|Prompt|Player)\b/;
@@ -537,7 +549,7 @@ describe('P1: Western Dynamic Parchment Chronicle Weaving & Offline Verdict Card
       expect(html).toContain(carrierClass);
       expect(html).toContain('The Court of Reddit');
       expect(html).toContain('Post Verdict to Comments');
-      expect(html).toContain('Download Parchment Verdict Card (PNG)');
+      expect(html).toContain('Preview &amp; Share Archival Poster');
       expect(html).toContain('Replay Verdict Narration');
       expect(html).not.toMatch(CJK_REGEX);
       expect(html).not.toMatch(BANNED_TECH_REGEX);
@@ -573,5 +585,189 @@ describe('P1: Western Dynamic Parchment Chronicle Weaving & Offline Verdict Card
         .replace(/import\s+.*$/gm, '');
       expect(visible, `${rel} must contain zero banned tech terms`).not.toMatch(BANNED_TECH_REGEX);
     }
+  });
+});
+
+describe('P0 Polish: Parchment Theme, Slim Slips, Settings Modal, Tier 1->2->3 Recommendation, Favicon & Ex Libris Poster', () => {
+  it('slims testimony slip cards to title + badges + voice and renders full English quotes in focus-statement-bar', () => {
+    const appSource = readRepoFile('src/client/App.tsx');
+    const slipFnStart = appSource.indexOf('const renderSlipCard =');
+    const slipFnEnd = appSource.indexOf('const notesPanel =');
+    expect(slipFnStart).toBeGreaterThan(-1);
+    expect(slipFnEnd).toBeGreaterThan(slipFnStart);
+
+    const slipFn = appSource.slice(slipFnStart, slipFnEnd);
+    expect(slipFn).not.toContain('slip-snippet');
+    expect(slipFn).not.toContain('slip.unlockHint');
+    expect(slipFn).toContain('slip.summary');
+    expect(slipFn).toContain('slip-voice-btn');
+    expect(slipFn).toContain('Wax-Sealed');
+    expect(slipFn).toContain('Amended');
+
+    expect(appSource).toContain('focus-statement-bar');
+    expect(appSource).toContain('entry.speakerIdentity');
+    expect(appSource).toContain('entry.slip.currentText');
+  });
+
+  it('consolidates audio, Night 1 guide replay, restart, and shelf navigation into SettingsModal and declutters topbar', () => {
+    const appSource = readRepoFile('src/client/App.tsx');
+    const topbarStart = appSource.indexOf('className={`topbar');
+    const topbarEnd = appSource.indexOf('</header>', topbarStart);
+    expect(topbarStart).toBeGreaterThan(-1);
+    const topbarMarkup = appSource.slice(topbarStart, topbarEnd);
+
+    expect(topbarMarkup).toContain('settings-trigger-btn');
+    expect(topbarMarkup).toContain('Sources');
+    expect(topbarMarkup).toContain('Draft Verdict');
+    expect(topbarMarkup).not.toContain('Voice On');
+    expect(topbarMarkup).not.toContain('Music On');
+
+    const playingHtml = renderToStaticMarkup(
+      React.createElement(SettingsModal, {
+        open: true,
+        musicMuted: false,
+        voiceEnabled: true,
+        canReplayGuide: true,
+        inGame: true,
+        caseTitle: IDES_OF_MARCH_CASE.title,
+        onToggleMusic: () => {},
+        onToggleVoice: () => {},
+        onReplayGuide: () => {},
+        onRestartVigil: () => {},
+        onReturnShelf: () => {},
+        onClose: () => {},
+      })
+    );
+    expect(playingHtml).toContain('Chamber Music &amp; SFX');
+    expect(playingHtml).toContain('Witness &amp; Narrator Voices');
+    expect(playingHtml).toContain('Replay Chronicler’s Guide');
+    expect(playingHtml).toContain('Restart Current Vigil');
+    expect(playingHtml).toContain('Return to Chronicle Shelf');
+    expect(playingHtml).not.toMatch(CJK_REGEX);
+    expect(playingHtml).not.toMatch(BANNED_TECH_REGEX);
+
+    const nonNight1Html = renderToStaticMarkup(
+      React.createElement(SettingsModal, {
+        open: true,
+        musicMuted: true,
+        voiceEnabled: false,
+        canReplayGuide: false,
+        inGame: true,
+        caseTitle: JOAN_OF_ARC_CASE.title,
+        onToggleMusic: () => {},
+        onToggleVoice: () => {},
+        onReplayGuide: () => {},
+        onRestartVigil: () => {},
+        onReturnShelf: () => {},
+        onClose: () => {},
+      })
+    );
+    expect(nonNight1Html).not.toContain('Replay Chronicler’s Guide');
+    expect(nonNight1Html).toContain('Restart Current Vigil');
+  });
+
+  it('calibrates EPOCH_UTC_ISO to 2026-12-08 and enforces Tier 1 -> Tier 2 -> Tier 3 recommendation across all 4 progression states', () => {
+    expect(EPOCH_UTC_ISO).toBe('2026-12-08T00:00:00Z');
+    const launchDay = resolveDailyTrial('2026-12-08');
+    expect(launchDay.nightNumber).toBe(1);
+    expect(launchDay.caseId).toBe('ides-of-march');
+    expect(launchDay.masterVariant).toBe(false);
+
+    const tier1Ids = SEASON_ONE_CATALOG.filter((c) => c.difficultyTier === 1).map((c) => c.id);
+    const tier2Ids = SEASON_ONE_CATALOG.filter((c) => c.difficultyTier === 2).map((c) => c.id);
+    const tier3Ids = SEASON_ONE_CATALOG.filter((c) => c.difficultyTier === 3).map((c) => c.id);
+    expect(tier1Ids).toHaveLength(4);
+    expect(tier2Ids).toHaveLength(4);
+    expect(tier3Ids).toHaveLength(2);
+
+    const tier3Daily = {
+      dayId: '2026-12-17',
+      nightNumber: 10,
+      caseId: 'knights-templar',
+      masterVariant: false,
+    };
+
+    // Scenario 1: Fresh newcomer with uncompleted Tier 1 must never skip ahead to Tier 2/3
+    const rec1 = resolveRecommendedCase([], tier3Daily);
+    expect(rec1.tier).toBe(1);
+    expect(rec1.stage).toBe('tier1-onboarding');
+    expect(rec1.caseId).toBe('ides-of-march');
+    expect(rec1.isDailyMatch).toBe(false);
+
+    // Partial Tier 1 done -> still recommends remaining Tier 1 (preferring daily if Tier 1)
+    const tier1Day2 = {
+      dayId: '2026-12-09',
+      nightNumber: 2,
+      caseId: 'christopher-marlowe',
+      masterVariant: false,
+    };
+    const rec1b = resolveRecommendedCase(['ides-of-march'], tier1Day2);
+    expect(rec1b.tier).toBe(1);
+    expect(rec1b.caseId).toBe('christopher-marlowe');
+    expect(rec1b.isDailyMatch).toBe(true);
+
+    // Scenario 2: All Tier 1 completed -> recommends uncompleted Tier 2, never skipping to Tier 3
+    const rec2 = resolveRecommendedCase(tier1Ids, tier3Daily);
+    expect(rec2.tier).toBe(2);
+    expect(rec2.stage).toBe('tier2-progression');
+    expect(rec2.caseId).toBe('princes-in-the-tower');
+    expect(rec2.isDailyMatch).toBe(false);
+
+    // Scenario 3: All Tier 1 + Tier 2 completed -> recommends uncompleted Tier 3
+    const rec3 = resolveRecommendedCase([...tier1Ids, ...tier2Ids], launchDay);
+    expect(rec3.tier).toBe(3);
+    expect(rec3.stage).toBe('tier3-mastery');
+    expect(rec3.caseId).toBe('alexander-cup');
+    expect(rec3.allCompleted).toBe(false);
+
+    // Scenario 4: All 10 dossiers completed -> serves Today's Daily Trial / Master Rematch
+    const allIds = [...tier1Ids, ...tier2Ids, ...tier3Ids];
+    const rec4 = resolveRecommendedCase(allIds, tier3Daily);
+    expect(rec4.stage).toBe('daily-rematch');
+    expect(rec4.caseId).toBe('knights-templar');
+    expect(rec4.allCompleted).toBe(true);
+    expect(rec4.isDailyMatch).toBe(true);
+    expect(rec4.completedCount).toBe(10);
+  });
+
+  it('ships heraldic WaxSealCrest, vector favicon.svg, Illuminated Parchment palette, and strictly offline Ex Libris poster guards', () => {
+    const faviconPath = path.resolve(process.cwd(), 'public/favicon.svg');
+    expect(fs.existsSync(faviconPath)).toBe(true);
+    const faviconSvg = fs.readFileSync(faviconPath, 'utf8');
+    expect(faviconSvg).toContain('<svg');
+    expect(faviconSvg).toContain('#8E1F22');
+    expect(faviconSvg).toContain('#1F3A5F');
+
+    const indexHtml = readRepoFile('index.html');
+    expect(indexHtml).toContain('href="/favicon.svg"');
+
+    const crestHtml = renderToStaticMarkup(React.createElement(WaxSealCrest, { size: 48 }));
+    expect(crestHtml).toContain('<polygon');
+    expect(crestHtml).toContain('#1F3A5F');
+    expect(crestHtml).not.toContain('>X</text>');
+
+    const cssSource = readRepoFile('src/client/styles.css');
+    expect(cssSource).toContain('#241a15');
+    expect(cssSource).toContain('#f5ecd7');
+    expect(cssSource).toContain('#231a14');
+    expect(cssSource).toContain('#1f3a5f');
+    expect(cssSource).toContain('#b88a38');
+    expect(cssSource).toContain('#8e1f22');
+
+    // Same-origin offline asset guard for Ex Libris 9:16 poster
+    expect(isSameOriginLocalAsset('/art/ides-of-march/verdict_bg.webp')).toBe(true);
+    expect(isSameOriginLocalAsset('//cdn.example.com/img.webp')).toBe(false);
+    expect(isSameOriginLocalAsset('https://example.com/img.webp')).toBe(false);
+    expect(isSameOriginLocalAsset('')).toBe(false);
+
+    const s0 = createInitialGameState(IDES_OF_MARCH_CASE, { initialPhase: 'playing' });
+    const ended = resolveVerdict(s0, {
+      A: 'a_official',
+      B: 'b_official',
+      C: 'c_official',
+      D: 'd_official',
+    });
+    const doc = weaveChronicleEntry(ended);
+    expect(buildVerdictCardFilename(doc)).toBe('decameron-ides-of-march-sealed-rank-c.png');
   });
 });

@@ -6,11 +6,21 @@
     "entrypoints": {
       "default": {
         "entry": "index.html",
-        "height": "tall"
+        "height": "tall",
+        "styles": {
+          "backgroundColor": "#241A15FF",
+          "backgroundColorDark": "#1A120EFF",
+          "height": "tall"
+        }
       },
       "game": {
         "entry": "index.html",
-        "height": "tall"
+        "height": "tall",
+        "styles": {
+          "backgroundColor": "#241A15FF",
+          "backgroundColorDark": "#1A120EFF",
+          "height": "tall"
+        }
       }
     }
   },

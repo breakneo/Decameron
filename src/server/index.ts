@@ -37,6 +37,12 @@ const redditAdapter = {
     entry?: string;
     postData?: Record<string, string | number | boolean>;
     textFallback?: { text: string };
+    styles?: {
+      backgroundColor?: string;
+      backgroundColorDark?: string;
+      heightPixels?: number;
+      supportsChromeless?: boolean;
+    };
   }) => reddit.submitCustomPost(opts),
   submitComment: (opts: { id: string; text: string; runAs?: 'USER' | 'APP' }) =>
     reddit.submitComment({

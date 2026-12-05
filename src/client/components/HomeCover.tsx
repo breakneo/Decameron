@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { InitResponse } from '../../shared/apiTypes';
 import { getCaseById, SEASON_ONE_CATALOG } from '../../shared/cases';
+import type { RecommendedCaseResult } from '../../shared/dailySchedule';
 import {
   CASE_CATEGORIES,
   getDifficultyMeta,
@@ -14,35 +15,33 @@ import { WeatherOverlay } from './WeatherOverlay';
 interface HomeCoverProps {
   selectedCase: CaseDefinition;
   dailyCase: CaseDefinition;
+  recommended: RecommendedCaseResult;
   initData: InitResponse | null;
-  musicMuted: boolean;
-  voiceEnabled: boolean;
   onSelectCase: (caseId: string) => void;
+  onBeginRecommended: (event: React.MouseEvent<HTMLButtonElement>, restart?: boolean) => void;
   onBeginDaily: (event: React.MouseEvent<HTMLButtonElement>, restart?: boolean) => void;
   onStartCase: (event: React.MouseEvent<HTMLButtonElement>, caseId: string) => void;
   onOpenSources: (caseId: string) => void;
-  onToggleMusic: () => void;
-  onToggleVoice: () => void;
+  onOpenSettings: () => void;
 }
 
 /**
- * Full-bleed oil-painting home shelf:
- * - Full-viewport Rembrandt chiaroscuro cover + atmospheric weather overlay
- * - Featured Daily Trial banner card (Begin Today's Trial, Streak flame, User Flair)
- * - Four Equal Books horizontal category tabs + dynamic oil-painting dossier shelf
+ * Full-bleed Illuminated Manuscript & Candlelit Library home shelf:
+ * - Full-viewport oil-painting cover + atmospheric weather overlay
+ * - Progressive Tier 1 -> Tier 2 -> Tier 3 "Your Next Vigil" parchment card (never skips ahead)
+ * - Clear Today's Reddit Chronicle indicator + Four Equal Books Archive (all 10 dossiers open)
  */
 export const HomeCover: React.FC<HomeCoverProps> = ({
   selectedCase,
   dailyCase,
+  recommended,
   initData,
-  musicMuted,
-  voiceEnabled,
   onSelectCase,
+  onBeginRecommended,
   onBeginDaily,
   onStartCase,
   onOpenSources,
-  onToggleMusic,
-  onToggleVoice,
+  onOpenSettings,
 }) => {
   const [activeBook, setActiveBook] = useState<CaseCategory>(selectedCase.category ?? 'crown');
   const [bgFailed, setBgFailed] = useState<Record<string, boolean>>({});
@@ -55,6 +54,8 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
     () => new Set(initData?.profile.solvedCaseIds ?? []),
     [initData]
   );
+
+  const recommendedCase = useMemo(() => getCaseById(recommended.caseId), [recommended.caseId]);
 
   const bookEntries = useMemo(() => {
     const filtered = SEASON_ONE_CATALOG.filter((c) => c.category === activeBook);
@@ -84,13 +85,15 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
     }
   };
 
-  const heroArt = getCaseCoverArt(selectedCase.id) ?? getCaseCoverArt(dailyCase.id);
-  const dailyCover = getCaseCoverArt(dailyCase.id);
+  const heroArt = getCaseCoverArt(selectedCase.id) ?? getCaseCoverArt(recommendedCase.id);
+  const recCover = getCaseCoverArt(recommendedCase.id);
+  const recTier = getDifficultyMeta(recommendedCase.difficultyTier);
   const dailyTier = getDifficultyMeta(dailyCase.difficultyTier);
   const selectedTier = getDifficultyMeta(selectedCase.difficultyTier);
-  const hasResumeDaily = Boolean(
+
+  const hasResumeRecommended = Boolean(
     initData?.savedSession &&
-      initData.savedSession.caseId === dailyCase.id &&
+      initData.savedSession.caseId === recommendedCase.id &&
       initData.savedSession.phase !== 'splash' &&
       initData.savedSession.phase !== 'ended'
   );
@@ -116,13 +119,15 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
       <WeatherOverlay key={selectedCase.id} theme={selectedCase.weatherTheme ?? 'rain'} />
 
       <div className="home-content">
-        {/* Top brand row + community flair/streak + audio quick controls */}
+        {/* Top brand row + community flair/streak + unified Settings button */}
         <div className="home-top-row">
           <div className="home-brand-row">
-            <WaxSealCrest label="X" size={48} />
+            <WaxSealCrest size={50} />
             <div>
               <h1 className="home-title">DECAMERON</h1>
-              <p className="home-kicker">Daily Historical Trials · r/{initData?.subredditName ?? 'DecameronDaily'}</p>
+              <p className="home-kicker">
+                Daily Historical Trials · r/{initData?.subredditName ?? 'DecameronDaily'}
+              </p>
             </div>
           </div>
 
@@ -133,69 +138,90 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
             <FlairBadge flair={initData?.profile.flair ?? 'Novice Scribe'} />
             <button
               type="button"
-              className={`btn-ghost sm ${voiceEnabled ? 'active-tool' : 'dim-tool'}`}
-              onClick={onToggleVoice}
-              title="Toggle Character & Narrator Voices"
+              className="btn-ghost sm settings-trigger-btn"
+              onClick={onOpenSettings}
+              aria-label="Open Chamber Settings"
+              title="Chamber Settings"
             >
-              {voiceEnabled ? 'Voice On' : 'Voice Off'}
-            </button>
-            <button
-              type="button"
-              className={`btn-ghost sm ${!musicMuted ? 'active-tool' : 'dim-tool'}`}
-              onClick={onToggleMusic}
-              title="Toggle Chamber Music & Foley"
-            >
-              {musicMuted ? 'Music Off' : 'Music On'}
+              <span aria-hidden="true">⚙</span>
+              <span>Settings</span>
             </button>
           </div>
         </div>
 
         <p className="home-sub">
-          One dark night, three sworn accounts.<br />
+          One dark night, three sworn accounts.
+          <br />
           What parchment claims is seldom the truth; your quill seals history.
         </p>
 
-        {/* Featured Daily Trial Banner Card */}
-        <div className="home-daily-banner">
-          {dailyCover && (
+        {/* Progressive Next Vigil Recommendation Card (Tier 1 -> Tier 2 -> Tier 3) */}
+        <div className="home-daily-banner" data-recommendation-stage={recommended.stage}>
+          {recCover && (
             <div className="home-daily-thumb">
-              <img src={dailyCover} alt={dailyCase.title} draggable={false} />
-              <span className="home-daily-night">Night {initData?.nightNumber ?? 1}</span>
+              <img src={recCover} alt={recommendedCase.title} draggable={false} />
+              <span className="home-daily-night">Night {recommended.nightNumber}</span>
             </div>
           )}
           <div className="home-daily-info">
             <div className="home-daily-eyebrow">
-              <span className="daily-tag">Today’s Featured Trial · {initData?.dayId ?? 'Daily Court'}</span>
-              <i className={`case-tier-pill tier-${dailyTier.tier}`}>
-                {dailyTier.shortLabel} · {dailyTier.title}
+              <span className="daily-tag">
+                {recommended.isDailyMatch
+                  ? `Your Next Vigil · Today’s Reddit Chronicle`
+                  : `Your Next Vigil · ${recommended.completedCount}/${recommended.totalCount} Sealed`}
+              </span>
+              <i className={`case-tier-pill tier-${recTier.tier}`}>
+                {recTier.shortLabel} · {recTier.title}
               </i>
-              {initData?.todaySubmission && (
+              {recommended.isDailyMatch && initData?.todaySubmission && (
                 <span className="daily-sealed-pill">Verdict Sealed ✓</span>
               )}
             </div>
-            <h2 className="home-daily-title">{dailyCase.title}</h2>
+            <h2 className="home-daily-title">{recommendedCase.title}</h2>
             <p className="home-daily-era">
-              {dailyCase.eraLine} — {dailyCase.locationLine}
-              {totalPlays > 0 && (
-                <>
-                  {' · '}
-                  <b>{totalPlays}</b> verdicts sealed ({truthPct}% truth)
-                </>
-              )}
+              {recommendedCase.eraLine} — {recommendedCase.locationLine} ·{' '}
+              <em>{recommended.reasonLabel}</em>
             </p>
+
+            {/* Secondary Today's Reddit Chronicle ribbon when progression recommends an earlier tier */}
+            {!recommended.isDailyMatch ? (
+              <div className="home-today-ribbon">
+                <span>
+                  Today’s Reddit Chronicle ({initData?.dayId ?? 'Daily Court'} · Night{' '}
+                  {initData?.nightNumber ?? 1}): <strong>{dailyCase.title}</strong> (
+                  {dailyTier.shortLabel})
+                  {totalPlays > 0 ? ` · ${totalPlays} verdicts (${truthPct}% truth)` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="home-today-jump"
+                  onClick={(e) => onBeginDaily(e, false)}
+                >
+                  Open Today’s Court
+                </button>
+              </div>
+            ) : (
+              totalPlays > 0 && (
+                <p className="home-daily-stats">
+                  <b>{totalPlays}</b> verdicts sealed in Today’s Reddit Chronicle ({truthPct}% truth
+                  restored)
+                </p>
+              )
+            )}
+
             <div className="home-daily-actions">
               <button
                 type="button"
                 className="btn-primary home-start-btn"
-                onClick={(e) => onBeginDaily(e, false)}
+                onClick={(e) => onBeginRecommended(e, false)}
               >
-                {hasResumeDaily ? "Resume Today's Trial" : "Begin Today's Trial"}
+                {hasResumeRecommended ? 'Resume Vigil' : 'Begin Vigil'}
               </button>
-              {hasResumeDaily && (
+              {hasResumeRecommended && (
                 <button
                   type="button"
                   className="btn-ghost sm"
-                  onClick={(e) => onBeginDaily(e, true)}
+                  onClick={(e) => onBeginRecommended(e, true)}
                 >
                   Fresh Vigil
                 </button>
@@ -203,7 +229,7 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
               <button
                 type="button"
                 className="btn-ghost sm"
-                onClick={() => onOpenSources(dailyCase.id)}
+                onClick={() => onOpenSources(recommendedCase.id)}
               >
                 Chronicle Sources
               </button>
@@ -234,7 +260,7 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
           </div>
         </div>
 
-        {/* Four Equal Books Shelf */}
+        {/* Four Equal Books Shelf (All 10 Dossiers Open) */}
         <div className="home-shelf">
           <div className="home-entry-bar" role="tablist" aria-label="Four Books of the Decameron">
             {CASE_CATEGORIES.map((cat) => {
@@ -266,6 +292,7 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
               const active = entry.id === selectedCase.id;
               const solved = solvedSet.has(entry.id);
               const isToday = entry.id === dailyCase.id;
+              const isNextRec = entry.id === recommendedCase.id;
               const coverUrl = getCaseCoverArt(entry.id);
               const dm = getDifficultyMeta(entry.difficultyTier);
               const fullCase = getCaseById(entry.id);
@@ -292,6 +319,7 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
                       <div className="case-card-art-badges">
                         <i className={`case-tier-pill tier-${dm.tier}`}>{dm.shortLabel}</i>
                         {isToday && <em className="case-new-pill">Today</em>}
+                        {isNextRec && !isToday && <em className="case-rec-pill">Next</em>}
                         {solved && <b className="case-grade-seal tone-top">Sealed ✓</b>}
                       </div>
                     </div>
