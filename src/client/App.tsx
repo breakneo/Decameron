@@ -381,6 +381,9 @@ export const App: React.FC = () => {
   const goHome = () => {
     voiceEngine.stop();
     soundEngine.stopBgm();
+    if (state.phase === 'briefing' || state.phase === 'playing' || state.phase === 'verdict') {
+      saveProgress(state);
+    }
     setNotesOpen(false);
     setTourOpen(false);
     setSettingsOpen(false);
@@ -1043,7 +1046,7 @@ export const App: React.FC = () => {
           className={`topbar ${state.phase === 'playing' ? 'topbar-sticky' : ''}`}
           data-sticky="true"
         >
-          <button type="button" className="brand" onClick={goHome} title="Return to Shelf">
+          <div className="brand" aria-label="Decameron">
             <WaxSealCrest size={34} />
             <span className="brand-name">
               DECAMERON
@@ -1051,7 +1054,7 @@ export const App: React.FC = () => {
                 {categoryLabel} · {state.caseDef.title} ({state.caseDef.eraLine})
               </em>
             </span>
-          </button>
+          </div>
 
           {state.phase === 'playing' && (
             <WaxTapersBar

@@ -42,6 +42,10 @@ export function getOpeningArt(caseId: string, idx: number): string | undefined {
   if (Array.isArray(entry.openings) && typeof entry.openings[idx] === 'string') {
     return entry.openings[idx];
   }
+  const altOpening = entry.opening;
+  if (Array.isArray(altOpening) && typeof altOpening[idx] === 'string') {
+    return altOpening[idx];
+  }
   const flatKey = `open_${idx}`;
   return typeof entry[flatKey] === 'string' ? (entry[flatKey] as string) : undefined;
 }
@@ -60,6 +64,14 @@ export function getWitnessPortrait(
     return witnessEntry[artMood] ?? witnessEntry.calm;
   }
 
+  const altPortraits = entry.portraits as
+    | Record<string, Partial<Record<ArtMood, string>>>
+    | undefined;
+  const portraitEntry = altPortraits?.[witnessId];
+  if (portraitEntry) {
+    return portraitEntry[artMood] ?? portraitEntry.calm;
+  }
+
   const flatExact = entry[`${witnessId}_${artMood}`];
   if (typeof flatExact === 'string') return flatExact;
   const flatCalm = entry[`${witnessId}_calm`];
@@ -72,6 +84,10 @@ export function getEvidenceArt(caseId: string, evId: string): string | undefined
   if (entry.evidences && typeof entry.evidences[evId] === 'string') {
     return entry.evidences[evId];
   }
+  const altEvidence = entry.evidence as Record<string, string> | undefined;
+  if (altEvidence && typeof altEvidence[evId] === 'string') {
+    return altEvidence[evId];
+  }
   return typeof entry[evId] === 'string' ? (entry[evId] as string) : undefined;
 }
 
@@ -79,6 +95,7 @@ export function getVerdictArt(caseId: string): string | undefined {
   const entry = MERGED_CASE_ART[caseId];
   if (!entry) return undefined;
   if (typeof entry.verdictBg === 'string') return entry.verdictBg;
+  if (typeof entry.verdict === 'string') return entry.verdict;
   return typeof entry.verdict_bg === 'string' ? (entry.verdict_bg as string) : undefined;
 }
 
