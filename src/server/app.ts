@@ -22,6 +22,13 @@ import {
   type RedisLike,
 } from './storage';
 
+export interface CustomPostStylesLike {
+  backgroundColor?: string;
+  backgroundColorDark?: string;
+  heightPixels?: number;
+  supportsChromeless?: boolean;
+}
+
 export interface RedditLike {
   getCurrentUsername(): Promise<string | undefined>;
   submitCustomPost(opts: {
@@ -30,6 +37,7 @@ export interface RedditLike {
     entry?: string;
     postData?: Record<string, string | number | boolean>;
     textFallback?: { text: string };
+    styles?: CustomPostStylesLike;
   }): Promise<{ id: string; url?: string; permalink?: string }>;
   submitComment(opts: {
     id: string;
@@ -327,15 +335,26 @@ export function createDecameronApp(deps: ServerDependencies): Hono {
       : `Decameron · Night ${assignment.nightNumber}`;
     const postTitle = `${titlePrefix}: ${caseDef.title} (${caseDef.eraLine})`;
 
+    const splashDescription = `${caseDef.eraLine} · ${caseDef.locationLine}. Cross-examine three sworn witnesses before ten wax tapers burn out.`;
     const post = await deps.reddit.submitCustomPost({
       subredditName,
       title: postTitle,
       entry: 'default',
+      styles: {
+        backgroundColor: '#241A15FF',
+        backgroundColorDark: '#1A120EFF',
+        heightPixels: 512,
+      },
       postData: {
         dayId,
         caseId: caseDef.id,
         nightNumber: assignment.nightNumber,
         masterVariant: assignment.masterVariant,
+        splashAppDisplayName: 'Decameron',
+        splashHeading: postTitle,
+        splashDescription,
+        splashButtonLabel: 'Open the Dossier',
+        splashBackgroundUri: `/art/${caseDef.id}/cover.webp`,
       },
       textFallback: {
         text: `${postTitle} — Open this interactive trial on Reddit to cross-examine three historical witnesses before ten wax tapers burn out.`,

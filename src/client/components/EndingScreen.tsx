@@ -4,7 +4,7 @@ import { weaveChronicleEntry } from '../../shared/chronicleWeave';
 import type { GameState } from '../../shared/types';
 import { getCaseCoverArt, getVerdictArt } from '../art';
 import { resolveEndingVoiceKey, voiceEngine } from '../audio/voiceEngine';
-import { downloadVerdictCardPng } from '../utils/verdictCardCanvas';
+import { buildArchivalPosterPreview } from '../utils/verdictCardCanvas';
 import { CourtOfReddit } from './CourtOfReddit';
 
 /**
@@ -82,30 +82,31 @@ export const EndingScreen: React.FC<{
     };
   }, [speakEnding]);
 
-  const handleDownloadParchmentCard = useCallback(() => {
+  const heroArt = getVerdictArt(state.caseDef.id) ?? getCaseCoverArt(state.caseDef.id);
+
+  const handleOpenPosterPreview = useCallback(async () => {
     if (downloadingCard) return;
     setDownloadingCard(true);
     setCardNotice(null);
     try {
-      const result = downloadVerdictCardPng(chronicle);
+      const result = await buildArchivalPosterPreview(chronicle, {
+        artworkUrl: heroArt,
+        streak: initData?.profile.streak ?? 0,
+        flair: initData?.profile.flair ?? 'Novice Scribe',
+        nightNumber: initData?.nightNumber ?? 1,
+        subredditName: initData?.subredditName ?? 'DecameronDaily',
+      });
       setCardPreview({
         dataUrl: result.dataUrl,
         filename: result.filename,
-        downloaded: result.downloaded,
+        downloaded: false,
       });
-      setCardNotice(
-        result.downloaded
-          ? `Parchment card saved (${result.filename}). Preview remains open if your reader blocks direct downloads.`
-          : 'Direct download is restricted here—long-press or right-click the parchment preview to save.'
-      );
     } catch {
-      setCardNotice('Unable to render parchment card in this viewer.');
+      setCardNotice('Unable to render archival poster in this viewer.');
     } finally {
       setDownloadingCard(false);
     }
-  }, [chronicle, downloadingCard]);
-
-  const heroArt = getVerdictArt(state.caseDef.id) ?? getCaseCoverArt(state.caseDef.id);
+  }, [chronicle, downloadingCard, heroArt, initData]);
 
   return (
     <section className="ending">
@@ -212,17 +213,17 @@ export const EndingScreen: React.FC<{
 
           <div className="chronicle-export-bar">
             <span className="chronicle-export-note">
-              {chronicle.carrier.eraTag} · {chronicle.archivalCode}
+              {chronicle.carrier.eraTag} · {chronicle.archivalCode} · 9:16 Ex Libris Poster
             </span>
             <button
               type="button"
-              className="dec-btn dec-btn-parchment"
+              className="btn-primary sm"
               disabled={downloadingCard}
-              onClick={handleDownloadParchmentCard}
+              onClick={() => void handleOpenPosterPreview()}
             >
               {downloadingCard
-                ? 'Inking Parchment...'
-                : 'Download Parchment Verdict Card (PNG)'}
+                ? 'Inking Archival Poster...'
+                : 'Preview & Share Archival Poster'}
             </button>
           </div>
           {cardNotice && <p className="chronicle-card-notice">{cardNotice}</p>}
@@ -307,7 +308,7 @@ export const EndingScreen: React.FC<{
               postingComment={postingComment}
               commentNotice={commentNotice}
               onPostComment={onPostComment}
-              onDownloadParchmentCard={handleDownloadParchmentCard}
+              onDownloadParchmentCard={() => void handleOpenPosterPreview()}
               downloadingCard={downloadingCard}
             />
           </div>
@@ -326,18 +327,18 @@ export const EndingScreen: React.FC<{
         </div>
       </div>
 
-      {/* Inline PNG Preview Fallback Modal for Iframe / Mobile WebViews */}
+      {/* High-Resolution 9:16 Ex Libris Archival Poster Preview Modal */}
       {cardPreview && (
         <div
           className="modal verdict-card-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Parchment Verdict Card Preview"
+          aria-label="Archival Poster Preview"
           onClick={() => setCardPreview(null)}
         >
           <div className="modal-box verdict-card-modal-box" onClick={(ev) => ev.stopPropagation()}>
             <div className="modal-head">
-              <h3>Parchment Verdict Card</h3>
+              <h3>Ex Libris Archival Poster (9:16)</h3>
               <button
                 type="button"
                 className="btn-ghost sm"
@@ -347,14 +348,13 @@ export const EndingScreen: React.FC<{
               </button>
             </div>
             <p className="modal-intro">
-              {cardPreview.downloaded
-                ? 'Your 9:16 archival parchment card has been rendered offline. You may also right-click or long-press the print below to save.'
-                : 'Right-click or long-press the parchment print below to save your 9:16 verdict card.'}
+              Your 9:16 Ex Libris verdict poster is rendered offline. Click Download PNG below, or
+              long-press / right-click the poster to save and share.
             </p>
             <div className="verdict-card-preview-frame">
               <img
                 src={cardPreview.dataUrl}
-                alt={`Decameron Parchment Verdict Card — ${chronicle.caseTitle}`}
+                alt={`Decameron Ex Libris Archival Poster — ${chronicle.caseTitle}`}
               />
             </div>
             <div className="verdict-card-modal-actions">
@@ -362,8 +362,11 @@ export const EndingScreen: React.FC<{
                 href={cardPreview.dataUrl}
                 download={cardPreview.filename}
                 className="btn-primary sm"
+                onClick={() =>
+                  setCardPreview((cur) => (cur ? { ...cur, downloaded: true } : cur))
+                }
               >
-                Save PNG File
+                {cardPreview.downloaded ? 'Download PNG Again' : 'Download PNG'}
               </a>
               <button
                 type="button"

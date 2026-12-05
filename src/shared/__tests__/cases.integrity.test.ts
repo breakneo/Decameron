@@ -339,6 +339,7 @@ describe('Decameron 8-Gate Mathematical Integrity Suite', () => {
       'src/client/components/ChronicleSourcesModal.tsx',
       'src/client/components/OnboardingModal.tsx',
       'src/client/components/ClassicalEmblem.tsx',
+      'src/client/components/SettingsModal.tsx',
     ];
     for (const rel of uiFiles) {
       const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');

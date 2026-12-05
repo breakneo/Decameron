@@ -1,19 +1,35 @@
-/* Decameron — Classical Chiaroscuro Oil-Painting & Parchment Layout (1:1 Rashomon Architecture) */
+/* Decameron — Illuminated Manuscript & Warm Candlelit Parchment Library (Walnut Desk × Ivory Parchment × Iron-Gall Ink × Ultramarine × Gilt × Crimson Wax) */
 :root {
-  --ink: #140f0b;
-  --ink-iron: #1f1a17;
-  --lacquer: rgba(30, 22, 16, 0.88);
-  --lacquer-2: rgba(42, 31, 22, 0.94);
-  --paper: #f4ecd8;
-  --paper-dim: rgba(244, 236, 216, 0.72);
-  --paper-faint: rgba(244, 236, 216, 0.44);
-  --gold: #c69c47;
-  --gold-bright: #e4be6c;
-  --gold-soft: rgba(198, 156, 71, 0.34);
-  --crimson: #8b1e1e;
-  --crimson-bright: #b83333;
-  --jade: #5fa896;
-  --line: rgba(198, 156, 71, 0.24);
+  --ink: #241a15;
+  --walnut: #241a15;
+  --walnut-deep: #1a120e;
+  --walnut-card: rgba(36, 26, 21, 0.94);
+  --parchment: #f5ecd7;
+  --parchment-2: #efe3c6;
+  --parchment-3: #e6d6b3;
+  --ink-gall: #231a14;
+  --ink-gall-soft: #4c3b2e;
+  --ink-gall-muted: #705c49;
+  --ultramarine: #1f3a5f;
+  --ultramarine-deep: #162a47;
+  --ultramarine-soft: rgba(31, 58, 95, 0.12);
+  --gilt: #b88a38;
+  --gilt-bright: #d9b060;
+  --gilt-line: rgba(184, 138, 56, 0.48);
+  --ink-iron: #231a14;
+  --lacquer: rgba(36, 26, 21, 0.92);
+  --lacquer-2: rgba(30, 21, 16, 0.96);
+  --paper: #f5ecd7;
+  --paper-dim: rgba(245, 236, 215, 0.78);
+  --paper-faint: rgba(245, 236, 215, 0.52);
+  --gold: #b88a38;
+  --gold-bright: #e0b968;
+  --gold-soft: rgba(184, 138, 56, 0.42);
+  --crimson: #8e1f22;
+  --crimson-bright: #b4282b;
+  --jade: #1e5c4a;
+  --jade-light: #5fa896;
+  --line: rgba(184, 138, 56, 0.34);
   --serif: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, 'Times New Roman', serif;
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
@@ -53,7 +69,9 @@ button {
   position: relative;
   min-height: 100vh;
   min-height: 100svh;
-  background: var(--ink);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(72, 48, 32, 0.34) 0%, transparent 58%),
+    var(--walnut);
   isolation: isolate;
   display: flow-root;
   overflow-x: clip;
@@ -68,7 +86,7 @@ button {
   inset: -20px;
   background-size: cover;
   background-position: center;
-  filter: blur(14px) brightness(0.36) saturate(0.88);
+  filter: blur(18px) brightness(0.28) sepia(0.24) saturate(0.84);
   transform: scale(1.06);
   z-index: -2;
 }
@@ -5065,6 +5083,1413 @@ button {
   flex-wrap: wrap;
 }
 
+/* ============================================================================
+   Illuminated Manuscript & Warm Candlelit Parchment Library Theme
+   Walnut Desk (#241A15) × Warm Ivory Parchment (#F5ECD7 / #EFE3C6)
+   × Iron-Gall Deep Brown Ink (#231A14) × Ultramarine Blue (#1F3A5F)
+   × Burnished Gilt Frame (#B88A38) × Venetian Crimson Wax (#8E1F22)
+   ============================================================================ */
+
+/* Unified Settings Trigger Button */
+.settings-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Home Cover — Illuminated Parchment Featured Card & Archive Cards */
+.home-daily-banner {
+  background: linear-gradient(180deg, #f7efdc 0%, #efe3c6 100%);
+  border: 1.5px solid var(--gilt);
+  box-shadow:
+    0 14px 36px rgba(10, 6, 4, 0.56),
+    inset 0 0 0 3px rgba(184, 138, 56, 0.2),
+    inset 0 1px 0 rgba(255, 252, 244, 0.72);
+  color: var(--ink-gall);
+}
+
+.home-daily-thumb {
+  border: 1.5px solid var(--gilt);
+  box-shadow: 0 4px 12px rgba(35, 26, 20, 0.24);
+}
+
+.home-daily-night {
+  background: rgba(31, 58, 95, 0.92);
+  border-color: rgba(217, 176, 96, 0.78);
+  color: #f8eed9;
+}
+
+.daily-tag {
+  color: var(--ultramarine);
+}
+
+.home-daily-banner .case-tier-pill {
+  background: rgba(31, 58, 95, 0.1);
+  border-color: rgba(31, 58, 95, 0.36);
+  color: var(--ultramarine);
+}
+
+.home-daily-banner .case-tier-pill.tier-2 {
+  background: rgba(30, 92, 74, 0.12);
+  border-color: rgba(30, 92, 74, 0.44);
+  color: #164b3b;
+}
+
+.home-daily-banner .case-tier-pill.tier-3 {
+  background: rgba(142, 31, 34, 0.12);
+  border-color: rgba(142, 31, 34, 0.42);
+  color: #7c181b;
+}
+
+.daily-sealed-pill {
+  border-color: rgba(30, 92, 74, 0.45);
+  background: rgba(30, 92, 74, 0.12);
+  color: #164b3b;
+  font-weight: 700;
+}
+
+.home-daily-title {
+  color: var(--ink-gall);
+}
+
+.home-daily-era {
+  color: var(--ink-gall-soft);
+}
+
+.home-daily-era em {
+  color: var(--ultramarine);
+  font-style: italic;
+}
+
+.home-daily-stats {
+  font-size: 12px;
+  color: var(--ink-gall-soft);
+}
+
+.home-daily-stats b {
+  color: var(--crimson);
+}
+
+.home-today-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(31, 58, 95, 0.08);
+  border: 1px solid rgba(31, 58, 95, 0.28);
+  font-size: 11.5px;
+  color: var(--ink-gall-soft);
+}
+
+.home-today-ribbon strong {
+  color: var(--ultramarine);
+  font-family: var(--serif);
+}
+
+.home-today-jump {
+  border: 1px solid rgba(31, 58, 95, 0.45);
+  background: rgba(31, 58, 95, 0.1);
+  color: var(--ultramarine);
+  border-radius: 5px;
+  padding: 3px 9px;
+  font-family: var(--serif);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.home-today-jump:hover {
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.home-daily-banner .btn-ghost.sm {
+  background: rgba(35, 26, 20, 0.06);
+  border-color: rgba(184, 138, 56, 0.56);
+  color: var(--ink-gall);
+}
+
+.home-daily-banner .btn-ghost.sm:hover {
+  border-color: var(--ultramarine);
+  background: rgba(31, 58, 95, 0.1);
+  color: var(--ultramarine-deep);
+}
+
+.home-entry-tab.on {
+  border-color: var(--gilt);
+  background: linear-gradient(180deg, #f5ecd7, #e9d9b6);
+  color: var(--ink-gall);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+}
+
+.home-entry-tab.on .tab-roman {
+  color: var(--ultramarine);
+  font-weight: 700;
+}
+
+.home-cases.home-cases-grid li {
+  background: linear-gradient(180deg, #f6eedb, #ede0c2);
+  border: 1px solid rgba(184, 138, 56, 0.54);
+  color: var(--ink-gall);
+  opacity: 0.94;
+}
+
+.home-cases.home-cases-grid li:hover {
+  opacity: 1;
+  border-color: var(--gilt-bright);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+}
+
+.home-cases.home-cases-grid li.on {
+  opacity: 1;
+  background: linear-gradient(180deg, #fbf4e3, #f1e4c6);
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 1.5px rgba(142, 31, 34, 0.52), 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+.home-cases.home-cases-grid .case-card-body strong {
+  color: var(--ink-gall);
+}
+
+.home-cases.home-cases-grid .case-card-foot em {
+  color: var(--ink-gall-muted);
+}
+
+.home-cases.home-cases-grid .case-history-btn {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.34);
+  color: var(--ultramarine);
+  font-weight: 600;
+}
+
+.home-cases.home-cases-grid .case-history-btn:hover {
+  background: var(--ultramarine);
+  border-color: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.case-rec-pill {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(31, 58, 95, 0.92);
+  color: #f8f1df;
+}
+
+/* Case Briefing — Illuminated Parchment Sheet */
+.briefing {
+  background: linear-gradient(180deg, #f6eedb 0%, #efe3c6 100%);
+  border: 1.5px solid var(--gilt);
+  box-shadow:
+    0 18px 42px rgba(10, 6, 4, 0.52),
+    inset 0 0 0 4px rgba(184, 138, 56, 0.16);
+  color: var(--ink-gall);
+}
+
+.briefing-role {
+  color: var(--ultramarine);
+}
+
+.briefing .briefing-tier-badge {
+  border-color: rgba(31, 58, 95, 0.36);
+  background: rgba(31, 58, 95, 0.09);
+  color: var(--ultramarine);
+}
+
+.briefing .briefing-tier-badge.tier-2 {
+  border-color: rgba(30, 92, 74, 0.42);
+  background: rgba(30, 92, 74, 0.11);
+  color: #164b3b;
+}
+
+.briefing .briefing-tier-badge.tier-3 {
+  border-color: rgba(142, 31, 34, 0.42);
+  background: rgba(142, 31, 34, 0.11);
+  color: #7c181b;
+}
+
+.briefing h2 {
+  color: var(--ink-gall);
+}
+
+.briefing-summary {
+  color: var(--ink-gall-soft);
+  background: rgba(230, 214, 179, 0.56);
+  border-color: rgba(184, 138, 56, 0.45);
+}
+
+.briefing-section-title {
+  color: var(--ultramarine);
+  border-bottom-color: rgba(184, 138, 56, 0.44);
+}
+
+.cast {
+  background: rgba(250, 244, 230, 0.72);
+  border-color: rgba(184, 138, 56, 0.46);
+  color: var(--ink-gall);
+}
+
+.cast strong {
+  color: var(--ink-gall);
+}
+
+.cast span {
+  color: var(--ultramarine);
+  font-weight: 600;
+}
+
+.cast p {
+  color: var(--ink-gall-soft);
+}
+
+.rel-card {
+  background: rgba(247, 239, 220, 0.76);
+  border-color: rgba(184, 138, 56, 0.52);
+}
+
+.rel-head strong {
+  color: var(--ink-gall);
+}
+
+.rel-tag {
+  color: var(--ultramarine);
+  border-color: rgba(31, 58, 95, 0.32);
+  background: rgba(31, 58, 95, 0.09);
+}
+
+.rel-title {
+  color: var(--ink-gall-muted);
+}
+
+.rel-bio {
+  color: var(--ink-gall-soft);
+}
+
+.briefing-rules div {
+  background: rgba(248, 240, 222, 0.8);
+  border-color: rgba(184, 138, 56, 0.48);
+  color: var(--ink-gall-soft);
+}
+
+.briefing-rules b {
+  color: var(--crimson);
+}
+
+.briefing .btn-ghost {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.38);
+  color: var(--ultramarine-deep);
+}
+
+.briefing .btn-ghost:hover {
+  background: var(--ultramarine);
+  border-color: var(--ultramarine);
+  color: #f8f1df;
+}
+
+/* Main Interrogation Hall — Walnut Tray × Warm Parchment Cards × Ultramarine × Iron-Gall Ink */
+.hint,
+.stuck-hint-bar {
+  background: linear-gradient(180deg, #f6eedb, #ece0c2);
+  border: 1px solid var(--gilt);
+  border-left: 3.5px solid var(--ultramarine);
+  color: var(--ink-gall);
+  box-shadow: 0 6px 18px rgba(10, 6, 4, 0.28);
+}
+
+.hint button {
+  background: var(--ultramarine);
+  border-color: var(--ultramarine-deep);
+  color: #f8f1df;
+  font-weight: 600;
+}
+
+.hint button:hover {
+  background: #274a78;
+  border-color: var(--gilt);
+}
+
+.stuck-hint-exact {
+  color: var(--crimson);
+}
+
+.matrix-stage {
+  background: rgba(36, 26, 21, 0.92);
+  border: 1px solid rgba(184, 138, 56, 0.5);
+  box-shadow: 0 14px 34px rgba(8, 5, 3, 0.48);
+}
+
+.matrix-corner {
+  border-bottom-color: rgba(184, 138, 56, 0.38);
+}
+
+.matrix-corner span {
+  color: var(--gilt-bright);
+}
+
+.matrix-time-rail {
+  background: linear-gradient(180deg, #f2e6cb, #e7d8b5);
+  border: 1px solid rgba(184, 138, 56, 0.52);
+  border-left: 3px solid var(--ultramarine);
+}
+
+.matrix-time-rail strong {
+  color: var(--ultramarine);
+}
+
+.matrix-time-rail span {
+  color: var(--ink-gall);
+  font-weight: 600;
+}
+
+.matrix-time-rail em {
+  color: var(--ink-gall-muted);
+}
+
+/* Witness Portrait Seat — Illuminated Parchment Header */
+.npc.witness-seat {
+  background: linear-gradient(180deg, #f7efdc 0%, #ede0c2 100%);
+  border: 1.5px solid rgba(184, 138, 56, 0.58);
+  color: var(--ink-gall);
+  box-shadow: 0 4px 12px rgba(12, 8, 5, 0.28);
+}
+
+.npc.witness-seat.active {
+  border-color: var(--ultramarine);
+  box-shadow: 0 0 0 1.5px rgba(31, 58, 95, 0.38), 0 6px 16px rgba(12, 8, 5, 0.3);
+}
+
+.npc.witness-seat.mood-sweating,
+.npc.witness-seat.mood-broken {
+  border-color: var(--crimson);
+  box-shadow: inset 0 0 18px rgba(142, 31, 34, 0.14), 0 4px 14px rgba(12, 8, 5, 0.32);
+}
+
+.npc-name strong {
+  color: var(--ink-gall);
+}
+
+.npc-title {
+  color: var(--ink-gall-muted);
+}
+
+.mood-tag {
+  background: rgba(31, 58, 95, 0.1);
+  color: var(--ultramarine);
+  font-weight: 600;
+}
+
+.mood-tag.guarded {
+  background: rgba(184, 138, 56, 0.22);
+  color: #6b4910;
+}
+
+.mood-tag.sweating,
+.mood-tag.broken {
+  background: rgba(142, 31, 34, 0.16);
+  color: var(--crimson);
+}
+
+.confess-seal {
+  border-color: var(--crimson);
+  background: var(--crimson);
+  color: #fff6e8;
+}
+
+.meter {
+  color: var(--ink-gall-soft);
+}
+
+.meter em {
+  color: var(--ink-gall);
+  font-weight: 700;
+}
+
+.meter-q {
+  color: var(--ultramarine);
+  background: rgba(31, 58, 95, 0.1);
+  border-color: rgba(31, 58, 95, 0.36);
+}
+
+.meter-q:hover,
+.meter-help-wrap.open .meter-q {
+  background: var(--ultramarine);
+  border-color: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.meter-pop {
+  background: #f8f1df;
+  border-color: var(--gilt);
+  color: var(--ink-gall);
+  box-shadow: 0 12px 28px rgba(14, 10, 6, 0.45);
+}
+
+.meter-pop b {
+  color: var(--ultramarine);
+}
+
+.bar {
+  background: rgba(35, 26, 20, 0.14);
+}
+
+.bar b {
+  background: rgba(35, 26, 20, 0.56);
+}
+
+.bar.crack i {
+  background: linear-gradient(90deg, #8e1f22, #cc3336);
+}
+
+.bar.guard i {
+  background: linear-gradient(90deg, #1f3a5f, #3b699e);
+}
+
+.npc-interject-bubble {
+  color: var(--ink-gall);
+  background: #fcf6e8;
+  border-color: var(--gilt);
+  box-shadow: 0 3px 10px rgba(24, 16, 10, 0.14);
+}
+
+.npc-interject-bubble.tone-angry {
+  border-color: var(--crimson);
+  background: #fbeae8;
+  color: #6f1417;
+}
+
+.npc-interject-bubble.tone-panic {
+  border-color: #b87a24;
+  background: #fdf3dc;
+  color: #6b4209;
+}
+
+/* Slimmed Sworn Deposition Slip Cards — Warm Ivory Parchment & Iron-Gall Ink */
+.slip {
+  min-height: 76px;
+  padding: 8px 10px 9px;
+  background: linear-gradient(180deg, #faf3e2 0%, #efe3c6 100%);
+  border: 1.5px solid rgba(184, 138, 56, 0.58);
+  color: var(--ink-gall);
+  box-shadow: 0 3px 10px rgba(10, 6, 4, 0.24), inset 0 1px 0 rgba(255, 253, 246, 0.78);
+}
+
+.slip-shade {
+  background: radial-gradient(circle at top right, rgba(184, 138, 56, 0.12), transparent 64%);
+}
+
+.slip:hover {
+  border-color: var(--ultramarine);
+  box-shadow: 0 6px 16px rgba(10, 6, 4, 0.34);
+}
+
+.slip.sel {
+  border-color: var(--crimson);
+  background: linear-gradient(180deg, #fff6ea 0%, #f5dfd8 100%);
+  box-shadow: 0 0 0 2px rgba(142, 31, 34, 0.48), 0 8px 20px rgba(10, 6, 4, 0.36);
+}
+
+.slip.revised {
+  border-color: rgba(142, 31, 34, 0.65);
+  background: linear-gradient(180deg, #fcf0eb 0%, #f1d9d2 100%);
+}
+
+.slip.bluffed {
+  border: 1.5px dashed var(--gilt);
+  background: linear-gradient(180deg, #f9f0d8 0%, #ebdcb8 100%);
+}
+
+.slip.bluffed .slip-body strong {
+  color: #5e3e12;
+}
+
+.slip.speaking,
+.ev.speaking {
+  border-color: var(--ultramarine);
+  box-shadow: 0 0 0 2px rgba(31, 58, 95, 0.42), 0 8px 20px rgba(10, 6, 4, 0.32);
+}
+
+.slip.locked {
+  filter: none;
+  background: linear-gradient(180deg, #e7dac0 0%, #dacaa8 100%);
+  border-style: dashed;
+  border-color: rgba(142, 31, 34, 0.56);
+  opacity: 0.88;
+}
+
+.slip-time {
+  color: var(--ultramarine);
+  font-weight: 700;
+}
+
+.slip-loc {
+  color: var(--ink-gall-muted);
+}
+
+.slip-lock-pill {
+  background: var(--crimson);
+  border-color: #6b1316;
+  color: #fff5e6;
+}
+
+.slip-rev-pill {
+  background: rgba(142, 31, 34, 0.14);
+  border: 1px solid rgba(142, 31, 34, 0.44);
+  color: var(--crimson);
+}
+
+.slip-bluff-pill {
+  background: rgba(184, 138, 56, 0.22);
+  border: 1px solid rgba(184, 138, 56, 0.52);
+  color: #68450f;
+  font-weight: 700;
+}
+
+.slip-voice-btn {
+  border-color: rgba(31, 58, 95, 0.34);
+  background: rgba(31, 58, 95, 0.08);
+  color: var(--ultramarine);
+}
+
+.slip-voice-btn:hover,
+.slip-voice-btn.on {
+  border-color: var(--ultramarine);
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.slip-body s {
+  color: rgba(76, 59, 46, 0.62);
+  text-decoration-color: var(--crimson);
+}
+
+.slip-body strong {
+  color: var(--ink-gall);
+  font-size: 13.5px;
+  line-height: 1.38;
+}
+
+.slip.revised .slip-body strong {
+  color: #7c171a;
+}
+
+/* Focus Statement Bar (Full English Sworn Quote Reader) */
+.reader,
+.reader.focus-statement-bar {
+  background: linear-gradient(180deg, #f7efdc 0%, #efe3c6 100%);
+  border: 1.5px solid var(--gilt);
+  box-shadow:
+    0 10px 26px rgba(10, 6, 4, 0.36),
+    inset 0 1px 0 rgba(255, 253, 246, 0.8);
+  color: var(--ink-gall);
+}
+
+.reader-item.curr {
+  background: rgba(255, 251, 242, 0.84);
+  border: 1px solid rgba(184, 138, 56, 0.56);
+  border-left: 3.5px solid var(--ultramarine);
+}
+
+.reader-item.curr.speaking {
+  box-shadow: 0 0 0 1.5px rgba(31, 58, 95, 0.36);
+}
+
+.reader-item.prev {
+  background: rgba(235, 222, 192, 0.72);
+  border: 1px dashed rgba(184, 138, 56, 0.56);
+  border-left: 3.5px solid var(--crimson);
+  opacity: 0.96;
+}
+
+.reader-slot-tag.curr {
+  background: var(--ultramarine);
+  border-color: var(--ultramarine-deep);
+  color: #f8f1df;
+}
+
+.reader-slot-tag.prev {
+  background: var(--crimson);
+  border-color: #6b1316;
+  color: #fff6e8;
+}
+
+.reader-label {
+  color: var(--ink-gall);
+}
+
+.reader-speaker {
+  font-size: 11.5px;
+  color: var(--ultramarine);
+  font-weight: 600;
+}
+
+.reader-text {
+  color: var(--ink-gall);
+  font-size: 15px;
+}
+
+.reader-meta {
+  color: var(--ink-gall-muted);
+}
+
+.reader-old {
+  color: rgba(76, 59, 46, 0.62);
+  text-decoration-color: var(--crimson);
+}
+
+.reader-bluff-note {
+  color: #7c4e12;
+}
+
+.reader-empty {
+  color: var(--ink-gall-muted);
+}
+
+.reader .voice-btn {
+  border-color: rgba(31, 58, 95, 0.38);
+  background: rgba(31, 58, 95, 0.08);
+  color: var(--ultramarine);
+}
+
+.reader .voice-btn:hover,
+.reader .voice-btn.on {
+  border-color: var(--ultramarine);
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.gloss {
+  text-decoration: underline dotted var(--ultramarine);
+  color: var(--ultramarine-deep);
+  font-weight: 600;
+}
+
+.gloss-pop {
+  background: #f8f1df;
+  border-color: var(--gilt);
+  color: var(--ink-gall);
+  box-shadow: 0 12px 30px rgba(10, 6, 4, 0.55);
+}
+
+.gloss-pop strong {
+  color: var(--ultramarine);
+}
+
+/* Sealed Physical Relics — Parchment Exhibit Cards */
+.ev {
+  background: linear-gradient(180deg, #faf3e2 0%, #efe3c6 100%);
+  border: 1.5px solid rgba(184, 138, 56, 0.56);
+  color: var(--ink-gall);
+  box-shadow: 0 4px 12px rgba(10, 6, 4, 0.26);
+}
+
+.ev:hover {
+  border-color: var(--ultramarine);
+}
+
+.ev.sel {
+  border-color: var(--crimson);
+  background: linear-gradient(180deg, #fff6ea 0%, #f5dfd8 100%);
+  box-shadow: 0 0 0 2px rgba(142, 31, 34, 0.48);
+}
+
+.ev-text strong {
+  color: var(--ink-gall);
+}
+
+.ev-text span {
+  color: var(--ink-gall-soft);
+}
+
+/* Chronicler's Ledger — Warm Parchment Sidebar */
+.notes {
+  background: linear-gradient(180deg, #f7efdc 0%, #ede0c2 100%);
+  border: 1.5px solid var(--gilt);
+  color: var(--ink-gall);
+  box-shadow: 0 12px 28px rgba(10, 6, 4, 0.36);
+}
+
+.notes h3 {
+  color: var(--ultramarine);
+}
+
+.notes header > span {
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+.notes .btn-ghost.sm {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.36);
+  color: var(--ultramarine);
+}
+
+.fact {
+  background: rgba(255, 251, 242, 0.72);
+  border-color: rgba(184, 138, 56, 0.46);
+}
+
+.fact.st-proven {
+  border-color: rgba(30, 92, 74, 0.56);
+  background: rgba(235, 247, 242, 0.78);
+}
+
+.fact.st-claims {
+  border-color: rgba(184, 138, 56, 0.66);
+}
+
+.fact-q {
+  color: var(--ink-gall);
+  font-weight: 600;
+}
+
+.fact-q span {
+  color: var(--ultramarine);
+}
+
+.fact ul {
+  color: var(--ink-gall-soft);
+}
+
+.fact li.truth {
+  color: var(--jade);
+}
+
+.clues h4 {
+  color: var(--ultramarine);
+}
+
+.clues ul {
+  color: var(--ink-gall-soft);
+}
+
+.clues li {
+  border-left-color: var(--gilt);
+}
+
+/* Verdict Desk — Illuminated Parchment Drafting Bench */
+.verdict {
+  background: linear-gradient(180deg, #f7efdc 0%, #efe3c6 100%);
+  border: 1.5px solid var(--gilt);
+  color: var(--ink-gall);
+  box-shadow: 0 18px 42px rgba(10, 6, 4, 0.5);
+}
+
+.verdict header h2 {
+  color: var(--ink-gall);
+}
+
+.verdict header p {
+  color: var(--ink-gall-soft);
+}
+
+.verdict-item {
+  background: rgba(255, 251, 242, 0.76);
+  border-color: rgba(184, 138, 56, 0.5);
+}
+
+.verdict-q {
+  color: var(--ink-gall);
+  font-weight: 700;
+}
+
+.vq-no {
+  color: var(--ultramarine);
+}
+
+.st-proven {
+  background: rgba(30, 92, 74, 0.14);
+  color: #164b3b;
+  font-weight: 700;
+}
+
+.st-claims {
+  background: rgba(184, 138, 56, 0.22);
+  color: #6b4910;
+  font-weight: 700;
+}
+
+.st-open {
+  background: rgba(35, 26, 20, 0.08);
+  color: var(--ink-gall-muted);
+}
+
+.verdict-opts label {
+  background: rgba(246, 238, 219, 0.7);
+  border-color: rgba(184, 138, 56, 0.42);
+  color: var(--ink-gall);
+}
+
+.verdict-opts label.on {
+  border-color: var(--crimson);
+  background: rgba(142, 31, 34, 0.1);
+}
+
+.verdict-official {
+  background: rgba(31, 58, 95, 0.12);
+  color: var(--ultramarine);
+  font-weight: 600;
+}
+
+.verdict .btn-ghost {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.36);
+  color: var(--ultramarine-deep);
+}
+
+.verdict .btn-ghost:hover {
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+/* Ending Screen — Parchment Chronicle & Ex Libris Court of Reddit */
+.ending-body {
+  background: linear-gradient(180deg, #f7efdc 0%, #efe3c6 100%);
+  border: 1.5px solid var(--gilt);
+  color: var(--ink-gall);
+  box-shadow: 0 18px 42px rgba(10, 6, 4, 0.48);
+}
+
+.ending-top-bar {
+  border-bottom-color: rgba(184, 138, 56, 0.44);
+}
+
+.ending-metrics-pills {
+  color: var(--ink-gall-soft);
+}
+
+.ending-metrics-pills strong {
+  color: var(--ultramarine);
+}
+
+.ending-top-bar .voice-btn {
+  border-color: rgba(31, 58, 95, 0.38);
+  background: rgba(31, 58, 95, 0.08);
+  color: var(--ultramarine);
+}
+
+.ending-top-bar .voice-btn:hover,
+.ending-top-bar .voice-btn.on {
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.ending-body > p {
+  color: var(--ink-gall);
+}
+
+.ending-after {
+  color: var(--ink-gall-soft) !important;
+  border-left-color: var(--crimson);
+}
+
+.compare-head h3 {
+  color: var(--ultramarine);
+}
+
+.compare-head strong {
+  color: var(--crimson);
+}
+
+.compare-coverage {
+  color: var(--ink-gall-muted);
+}
+
+.compare-coverage-tip {
+  color: var(--ultramarine-deep);
+  background: rgba(31, 58, 95, 0.08);
+  border-left-color: var(--ultramarine);
+}
+
+.compare-row {
+  background: rgba(255, 251, 242, 0.78);
+  border-color: rgba(184, 138, 56, 0.46);
+  color: var(--ink-gall);
+}
+
+.cr-q {
+  color: var(--ink-gall);
+  font-weight: 700;
+}
+
+.cr-mine span {
+  color: var(--ink-gall-muted);
+}
+
+.cr-mine.ok i {
+  color: var(--jade);
+  font-weight: 600;
+}
+
+.cr-mine.curved i {
+  color: #7c4e12;
+  font-weight: 600;
+}
+
+.cr-mine.unproven i {
+  color: var(--ink-gall-muted);
+}
+
+.cr-books b {
+  color: var(--ink-gall);
+}
+
+.rel-same span {
+  background: rgba(30, 92, 74, 0.14);
+  color: #164b3b;
+  font-weight: 700;
+}
+
+.rel-diff span {
+  background: rgba(142, 31, 34, 0.14);
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+.rel-none span {
+  background: rgba(35, 26, 20, 0.08);
+  color: var(--ink-gall-muted);
+}
+
+.cr-books em {
+  color: var(--ink-gall-soft);
+}
+
+.ending-footer-btns .btn-ghost {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.36);
+  color: var(--ultramarine-deep);
+}
+
+.ending-footer-btns .btn-ghost:hover {
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+/* The Court of Reddit — Ultramarine & Parchment Telemetry Panel */
+.dec-court-panel {
+  border: 1.5px solid rgba(31, 58, 95, 0.38);
+  background: linear-gradient(180deg, #faf4e6 0%, #f1e6cc 100%);
+  color: var(--ink-gall);
+}
+
+.dec-court-head {
+  border-bottom-color: rgba(184, 138, 56, 0.42);
+}
+
+.dec-kicker {
+  color: var(--crimson);
+}
+
+.dec-court-head h3 {
+  color: var(--ultramarine);
+}
+
+.dec-court-kpis {
+  color: var(--ink-gall-soft);
+}
+
+.dec-court-kpis strong {
+  color: var(--ultramarine);
+}
+
+.dec-dist-labels {
+  color: var(--ink-gall-soft);
+}
+
+.dec-dist-row.is-yours .dec-dist-labels {
+  color: var(--ink-gall);
+}
+
+.dec-your-tag {
+  background: var(--ultramarine);
+  border-color: var(--ultramarine-deep);
+  color: #f8f1df;
+}
+
+.dec-dist-track {
+  background: rgba(35, 26, 20, 0.12);
+}
+
+.dec-share-box {
+  border-color: rgba(184, 138, 56, 0.56);
+  background: rgba(255, 252, 245, 0.85);
+}
+
+.dec-share-head {
+  border-bottom-color: rgba(184, 138, 56, 0.38);
+  background: rgba(31, 58, 95, 0.08);
+  color: var(--ultramarine);
+}
+
+.dec-share-preview {
+  color: var(--ink-gall);
+}
+
+.dec-share-actions .dec-btn-ghost {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.36);
+  color: var(--ultramarine-deep);
+}
+
+.dec-share-actions .dec-btn-ghost:hover {
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.dec-btn-parchment {
+  border: 1.5px solid var(--gilt);
+  background: linear-gradient(180deg, #1f3a5f, #162a47);
+  color: #f8f0dc;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(22, 42, 71, 0.28);
+}
+
+.dec-btn-parchment:hover:not(:disabled) {
+  border-color: var(--gilt-bright);
+  background: linear-gradient(180deg, #274a78, #1c3559);
+  color: #fff;
+}
+
+.dec-comment-notice {
+  color: var(--jade);
+  font-weight: 600;
+}
+
+.dec-leaderboard {
+  border-top-color: rgba(184, 138, 56, 0.42);
+}
+
+.dec-lb-head {
+  color: var(--ink-gall-soft);
+}
+
+.dec-lb-head h4 {
+  color: var(--ultramarine);
+}
+
+.dec-lb-list li {
+  background: rgba(255, 251, 242, 0.78);
+  border-color: rgba(184, 138, 56, 0.36);
+  color: var(--ink-gall);
+}
+
+.dec-lb-list li.is-self {
+  border-color: var(--ultramarine);
+  background: rgba(31, 58, 95, 0.09);
+}
+
+.dec-lb-rank {
+  color: var(--crimson);
+}
+
+.dec-lb-user {
+  color: var(--ink-gall);
+}
+
+.dec-lb-meta {
+  color: var(--ink-gall-soft);
+}
+
+.dec-lb-meta strong {
+  color: var(--ultramarine);
+}
+
+.dec-court-panel .dec-flair-badge {
+  border-color: rgba(31, 58, 95, 0.36);
+  background: rgba(31, 58, 95, 0.1);
+  color: var(--ultramarine);
+}
+
+.dec-court-panel .dec-flair-badge.flair-grand {
+  border-color: rgba(142, 31, 34, 0.55);
+  background: rgba(142, 31, 34, 0.14);
+  color: var(--crimson);
+}
+
+/* Modals (Chronicle Sources, Verdict Poster Preview & Chamber Settings) — Parchment Folios */
+.modal-box {
+  background: linear-gradient(180deg, #f7efdc 0%, #efe3c6 100%);
+  border: 1.5px solid var(--gilt);
+  color: var(--ink-gall);
+  box-shadow: 0 22px 54px rgba(8, 5, 3, 0.68);
+}
+
+.modal-head h3 {
+  color: var(--ultramarine);
+}
+
+.modal-box .btn-ghost.sm {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.36);
+  color: var(--ultramarine-deep);
+}
+
+.modal-box .btn-ghost.sm:hover {
+  background: var(--ultramarine);
+  color: #f8f1df;
+}
+
+.modal-intro {
+  color: var(--ink-gall-soft);
+}
+
+.modal-sub {
+  color: var(--ultramarine);
+}
+
+.hist {
+  background: rgba(255, 251, 242, 0.78);
+  border-color: rgba(184, 138, 56, 0.44);
+}
+
+.hist-top strong {
+  color: var(--ink-gall);
+}
+
+.hist-top span {
+  color: var(--ink-gall-muted);
+}
+
+.hist-top em {
+  color: var(--ultramarine);
+  border-color: rgba(31, 58, 95, 0.34);
+  background: rgba(31, 58, 95, 0.08);
+}
+
+.hist blockquote {
+  color: var(--ink-gall);
+  border-left-color: var(--crimson);
+}
+
+.hist p {
+  color: var(--ink-gall-soft);
+}
+
+.cast-list {
+  color: var(--ink-gall-soft);
+}
+
+.cast-list strong {
+  color: var(--ink-gall);
+}
+
+.gloss-list dt {
+  color: var(--ultramarine);
+}
+
+.gloss-list dd {
+  color: var(--ink-gall-soft);
+}
+
+/* Unified Chamber Settings Modal */
+.settings-modal-box {
+  width: min(490px, 100%);
+}
+
+.settings-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--crimson);
+}
+
+.settings-case-banner {
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  border-radius: 7px;
+  background: rgba(31, 58, 95, 0.08);
+  border: 1px solid rgba(31, 58, 95, 0.24);
+  font-size: 13px;
+  color: var(--ink-gall-soft);
+}
+
+.settings-case-banner strong {
+  color: var(--ultramarine);
+  font-family: var(--serif);
+}
+
+.settings-section {
+  margin-bottom: 16px;
+}
+
+.settings-section:last-child {
+  margin-bottom: 0;
+}
+
+.settings-section-title {
+  font-family: var(--serif);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ultramarine);
+  margin-bottom: 9px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(184, 138, 56, 0.42);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 9px;
+  background: rgba(255, 251, 242, 0.78);
+  border: 1px solid rgba(184, 138, 56, 0.44);
+}
+
+.settings-row:last-child {
+  margin-bottom: 0;
+}
+
+.settings-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-row-copy strong {
+  font-family: var(--serif);
+  font-size: 14.5px;
+  color: var(--ink-gall);
+}
+
+.settings-row-copy span {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-gall-muted);
+}
+
+.settings-switch {
+  flex-shrink: 0;
+  min-width: 58px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  border: 1.5px solid rgba(35, 26, 20, 0.3);
+  background: rgba(35, 26, 20, 0.08);
+  color: var(--ink-gall-muted);
+  font-family: var(--serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  transition: all 0.16s ease;
+}
+
+.settings-switch.on {
+  border-color: var(--ultramarine);
+  background: var(--ultramarine);
+  color: #f8f1df;
+  box-shadow: 0 3px 10px rgba(31, 58, 95, 0.28);
+}
+
+.settings-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-action-btn {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 13px;
+  border-radius: 9px;
+  border: 1px solid rgba(184, 138, 56, 0.54);
+  background: rgba(255, 251, 242, 0.82);
+  color: var(--ink-gall);
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.settings-action-btn:hover {
+  border-color: var(--ultramarine);
+  background: rgba(31, 58, 95, 0.08);
+  transform: translateY(-1px);
+}
+
+.settings-action-btn strong {
+  font-family: var(--serif);
+  font-size: 14.5px;
+  color: var(--ultramarine);
+}
+
+.settings-action-btn span {
+  font-size: 12px;
+  color: var(--ink-gall-muted);
+}
+
+.settings-action-btn.tone-shelf strong {
+  color: var(--crimson);
+}
+
+.settings-action-btn.tone-shelf:hover {
+  border-color: var(--crimson);
+  background: rgba(142, 31, 34, 0.08);
+}
+
+/* Spotlight Tour Card — Warm Parchment Accent */
+.tour-card {
+  background: linear-gradient(180deg, #f7efdc, #ede0c2);
+  border: 1.5px solid var(--gilt);
+  color: var(--ink-gall);
+}
+
+.tour-progress {
+  color: var(--crimson);
+  font-weight: 700;
+}
+
+.tour-skip {
+  color: var(--ink-gall-muted);
+}
+
+.tour-skip:hover {
+  color: var(--ink-gall);
+}
+
+.tour-card h4 {
+  color: var(--ultramarine);
+}
+
+.tour-card p {
+  color: var(--ink-gall-soft);
+}
+
+.tour-dots button {
+  background: rgba(35, 26, 20, 0.14);
+}
+
+.tour-dots button.done {
+  background: rgba(184, 138, 56, 0.68);
+}
+
+.tour-dots button.on {
+  background: var(--ultramarine);
+}
+
+.tour-actions .btn-ghost.sm {
+  background: rgba(31, 58, 95, 0.08);
+  border-color: rgba(31, 58, 95, 0.34);
+  color: var(--ultramarine);
+}
+
 /* ---------- Responsive Mobile & Narrow Viewports (<= 860px) ---------- */
 @media (max-width: 1100px) {
   .play {
@@ -5207,7 +6632,8 @@ button {
     font-size: 11.5px;
   }
 
-  .tour-trigger .pc-label {
+  .tour-trigger .pc-label,
+  .topbar .settings-trigger-btn .pc-label {
     display: none;
   }
 
@@ -5339,7 +6765,7 @@ button {
   }
 
   .slip {
-    min-height: 92px;
+    min-height: 70px;
     padding: 8px;
   }
 

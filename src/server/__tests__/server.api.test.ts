@@ -53,14 +53,24 @@ describe('Decameron Hono Server API Suite', () => {
     const redis = createMemoryRedis();
     const flairCalls: Array<{ username: string; text: string }> = [];
     const comments: Array<{ id: string; text: string }> = [];
-    const createdPosts: Array<{ title: string; subredditName: string }> = [];
+    const createdPosts: Array<{
+      title: string;
+      subredditName: string;
+      styles?: { backgroundColor?: string; backgroundColorDark?: string; heightPixels?: number };
+      postData?: Record<string, string | number | boolean>;
+    }> = [];
 
     const reddit: RedditLike = {
       async getCurrentUsername() {
         return 'MagistrateCicero';
       },
       async submitCustomPost(opts) {
-        createdPosts.push({ title: opts.title, subredditName: opts.subredditName });
+        createdPosts.push({
+          title: opts.title,
+          subredditName: opts.subredditName,
+          styles: opts.styles,
+          postData: opts.postData,
+        });
         return { id: `t3_post_${createdPosts.length}`, url: `https://reddit.com/r/${opts.subredditName}/comments/abc` };
       },
       async submitComment(opts) {
@@ -230,6 +240,16 @@ describe('Decameron Hono Server API Suite', () => {
     expect(sched1.status).toBe(200);
     expect(createdPosts).toHaveLength(1);
     expect(createdPosts[0].title).toContain("The Ides of March: Caesar's Last Night");
+    expect(createdPosts[0].styles).toMatchObject({
+      backgroundColor: '#241A15FF',
+      backgroundColorDark: '#1A120EFF',
+      heightPixels: 512,
+    });
+    expect(createdPosts[0].postData).toMatchObject({
+      splashAppDisplayName: 'Decameron',
+      splashButtonLabel: 'Open the Dossier',
+      splashBackgroundUri: '/art/ides-of-march/cover.webp',
+    });
 
     // Second scheduled run on same day is idempotent
     const sched2 = await app.request('/internal/scheduler/daily-post', {

@@ -128,8 +128,8 @@ export const CourtOfReddit: React.FC<Props> = ({
                 onClick={onDownloadParchmentCard}
               >
                 {downloadingCard
-                  ? 'Inking Parchment...'
-                  : 'Download Parchment Verdict Card (PNG)'}
+                  ? 'Inking Archival Poster...'
+                  : 'Preview & Share Archival Poster'}
               </button>
             )}
           </div>
