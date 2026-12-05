@@ -158,7 +158,8 @@ export const STATIC_VOICE_MAP: Record<string, string> = {
   "narrator:Sealed Friday Arrest Orders. King Philip IV’s nationwide arrest mandate stamped with Nogaret’s private fleur-de-lis wax seal and dated September 14, 1307—a full month before Friday’s raid—pinned directly to a Templar pre": "/audio/voice/knights_templa_nar_ev_ev_orders.mp3",
   "nelson:Liar! I never let killers inside—my lord smelled the slow match, climbed out the window into the orchard, and I heard your French voice bark orders by the wall before the blast!": "/audio/voice/kirk_o_field_rev_r2_nelson_paris3.mp3",
   "paris:Those initials N.H. leave me trapped... yes, I signed in two iron-hooped Dunbar gunpowder barrels under linen labels and poured the powder straight beneath the King’s floor.": "/audio/voice/kirk_o_field_rev_r3_paris_ledger.mp3",
-  "paris:If Nelson smelled raw sulfur through the boards at ten, I cannot deny it—we rolled heavy Dunbar powder barrels into the vault while the masque began at Holyrood.": "/audio/voice/kirk_o_field_rev_r4_paris_nelson2.mp3"
+  "paris:If Nelson smelled raw sulfur through the boards at ten, I cannot deny it—we rolled heavy Dunbar powder barrels into the vault while the masque began at Holyrood.": "/audio/voice/kirk_o_field_rev_r4_paris_nelson2.mp3",
+  "paris:No stray kitchen spark blew that house... I delivered duplicate chamber keys after dusk once the costly velvet bed was cleared out for the night’s work.": "/audio/voice/kirk_o_field_rev_r5_paris_letter.mp3"
 };
 
 export const STATIC_CUTSCENE_VOICE_MAP: Record<string, string> = {
@@ -675,7 +676,8 @@ export const STATIC_ID_VOICE_MAP: Record<string, string> = {
   "knights-templar:ending:partial": "/audio/voice/knights_templa_nar_end_partial.mp3",
   "kirk-o-field:rev:r2-nelson-paris3": "/audio/voice/kirk_o_field_rev_r2_nelson_paris3.mp3",
   "kirk-o-field:rev:r3-paris-ledger": "/audio/voice/kirk_o_field_rev_r3_paris_ledger.mp3",
-  "kirk-o-field:rev:r4-paris-nelson2": "/audio/voice/kirk_o_field_rev_r4_paris_nelson2.mp3"
+  "kirk-o-field:rev:r4-paris-nelson2": "/audio/voice/kirk_o_field_rev_r4_paris_nelson2.mp3",
+  "kirk-o-field:rev:r5-paris-letter": "/audio/voice/kirk_o_field_rev_r5_paris_letter.mp3"
 };
 
 /**

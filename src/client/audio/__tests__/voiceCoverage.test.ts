@@ -267,14 +267,14 @@ describe('Decameron 7-Node Pre-Recorded 3.8 TTS Voice Coverage & Physical Integr
     expect(narratorUrls.size).toBe(110);
   });
 
-  it('registers all 309 physically present MP3 clips in STATIC_ID_VOICE_MAP with zero phantom URLs and all 4 Lyria BGMs intact', () => {
+  it('registers all physically present MP3 clips (>= 310) in STATIC_ID_VOICE_MAP with zero phantom URLs and all 4 Lyria BGMs intact', () => {
     const diskVoiceFiles = fs
       .readdirSync(path.join(PUBLIC_DIR, 'audio', 'voice'))
       .filter((f) => f.endsWith('.mp3'));
-    expect(diskVoiceFiles).toHaveLength(309);
+    expect(diskVoiceFiles.length).toBeGreaterThanOrEqual(310);
 
     const mappedUniqueVoiceUrls = new Set(Object.values(STATIC_ID_VOICE_MAP));
-    expect(mappedUniqueVoiceUrls.size).toBe(309);
+    expect(mappedUniqueVoiceUrls.size).toBe(diskVoiceFiles.length);
 
     for (const [k, url] of Object.entries(STATIC_ID_VOICE_MAP)) {
       assertPhysicalAudio(url, `STATIC_ID_VOICE_MAP[${k}]`);
