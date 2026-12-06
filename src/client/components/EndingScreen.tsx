@@ -9,6 +9,25 @@ import { resolveEndingVoiceKey, voiceEngine } from '../audio/voiceEngine';
 import { buildArchivalPosterPreview } from '../utils/verdictCardCanvas';
 import { CourtOfReddit } from './CourtOfReddit';
 
+/** Format grammatically accurate singular/plural contradiction coverage tip for truth endings. */
+export function formatRemainingContradictionsTip(
+  rulesCleared: number,
+  totalRules: number
+): string | null {
+  const remaining = totalRules - rulesCleared;
+  if (remaining <= 0) return null;
+  if (rulesCleared < 6) {
+    const nounVerb =
+      remaining === 1
+        ? '1 hidden contradiction remains'
+        : `${remaining} hidden contradictions remain`;
+    return `You uncovered all core truths, yet ${nounVerb}. Expose 6+ to earn Rank S · Iron Quill.`;
+  }
+  const nounVerb =
+    remaining === 1 ? '1 side contradiction remains' : `${remaining} side contradictions remain`;
+  return `${nounVerb} unexposed. Clear all ${totalRules}/${totalRules} to earn Rank S · Complete Chronicle.`;
+}
+
 /**
  * Ending Verdict Screen:
  * - Full-bleed oil-painting hero with Ken Burns push-in + slamming Crimson Wax Seal
@@ -258,13 +277,11 @@ export const EndingScreen: React.FC<{
             </div>
           </div>
 
-          {e.id === 'truth' && e.rulesCleared < e.totalRules && (
-            <p className="compare-coverage-tip">
-              {e.rulesCleared < 6
-                ? `You uncovered all core truths, yet ${e.totalRules - e.rulesCleared} hidden contradictions remain. Expose 6+ to earn Rank S · Iron Quill.`
-                : `${e.totalRules - e.rulesCleared} side contradictions remain unexposed. Clear all ${e.totalRules}/${e.totalRules} to earn Rank S · Complete Chronicle.`}
-            </p>
-          )}
+          {e.id === 'truth' &&
+            (() => {
+              const tip = formatRemainingContradictionsTip(e.rulesCleared, e.totalRules);
+              return tip ? <p className="compare-coverage-tip">{tip}</p> : null;
+            })()}
 
           <div className="compare-table">
             {facts.map((f) => {

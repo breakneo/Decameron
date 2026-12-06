@@ -20,6 +20,7 @@ import {
   previewClash,
   resolveVerdict,
   serializeSessionSnapshot,
+  type TierRules,
 } from '../shared/gameReducer';
 import {
   buildCandleBurnFx,
@@ -34,7 +35,12 @@ import {
   type CandleBurnFxState,
 } from '../shared/progression';
 import { buildVerdictShareCard } from '../shared/shareCard';
-import type { GameState, TestimonySlip, WitnessState } from '../shared/types';
+import type {
+  GameState,
+  SavedSessionSnapshot,
+  TestimonySlip,
+  WitnessState,
+} from '../shared/types';
 import { getCaseCoverArt, getEvidenceArt, getRelatedFigureArt } from './art';
 import { soundEngine } from './audio/soundEngine';
 import {
@@ -71,6 +77,100 @@ const MOOD_LABELS = {
   sweating: 'Shaken',
   broken: 'Broken',
 } as const;
+
+export interface ConfrontActionMeta {
+  buttonLabel: string;
+  costLabel: string;
+  isFreeBluffPierce: boolean;
+  isRepeat: boolean;
+}
+
+export interface WitnessStatusBadge {
+  kind: 'confessed' | 'locked-silent' | 'mood';
+  label: string;
+  className: string;
+  title?: string;
+}
+
+/** Keep in-memory initData.savedSession synchronized with gameplay progress and clear it once sealed. */
+export function syncInitDataSavedSession(
+  prev: InitResponse | null,
+  nextState: GameState,
+  snapshot?: SavedSessionSnapshot
+): InitResponse | null {
+  if (!prev || nextState.phase === 'splash') return prev;
+  if (nextState.phase === 'ended') {
+    return { ...prev, savedSession: null };
+  }
+  return {
+    ...prev,
+    savedSession: snapshot ?? serializeSessionSnapshot(nextState, prev.dayId),
+  };
+}
+
+/** Resolve Confront button text & wax taper cost badge accurately against gameReducer.applyClash. */
+export function resolveConfrontActionMeta(
+  state: Pick<GameState, 'bluffedRuleIds'>,
+  preview: ReturnType<typeof previewClash> | null,
+  tierRules: Pick<TierRules, 'missCandleCost'>
+): ConfrontActionMeta {
+  const isFreeBluffPierce = Boolean(
+    preview?.outcome === 'hit' &&
+      preview.rule &&
+      state.bluffedRuleIds.includes(preview.rule.id)
+  );
+  if (isFreeBluffPierce) {
+    return {
+      buttonLabel: 'Press Again',
+      costLabel: '0 Tapers',
+      isFreeBluffPierce: true,
+      isRepeat: false,
+    };
+  }
+  if (preview?.outcome === 'repeat') {
+    return {
+      buttonLabel: 'Confront',
+      costLabel: '1 Taper · Already Examined',
+      isFreeBluffPierce: false,
+      isRepeat: true,
+    };
+  }
+  return {
+    buttonLabel: 'Confront',
+    costLabel: tierRules.missCandleCost > 1 ? '1 Taper · Miss 2' : '1 Taper',
+    isFreeBluffPierce: false,
+    isRepeat: false,
+  };
+}
+
+/** Derive witness bench header badge, explicitly flagging composure-locked silence. */
+export function resolveWitnessStatusBadge(
+  npc: Pick<WitnessState, 'guard' | 'confessed' | 'mood'>,
+  lockAt: number
+): WitnessStatusBadge {
+  if (npc.confessed) {
+    return {
+      kind: 'confessed',
+      label: 'Confessed',
+      className: 'confess-seal',
+    };
+  }
+  const isLockedSilent = npc.guard >= lockAt && !npc.confessed;
+  if (isLockedSilent) {
+    return {
+      kind: 'locked-silent',
+      label: 'Silent',
+      className: 'mood-tag locked-silent',
+      title:
+        'Composure locked — witness refuses direct questioning until another lead shakes their footing',
+    };
+  }
+  return {
+    kind: 'mood',
+    label: MOOD_LABELS[npc.mood],
+    className: `mood-tag ${npc.mood}`,
+  };
+}
 
 function readTourDone(): boolean {
   try {
@@ -156,7 +256,13 @@ export const App: React.FC = () => {
     let alive = true;
     void fetchInitData().then((data) => {
       if (!alive) return;
-      setInitData(data);
+      const activeSavedSession =
+        data.savedSession &&
+        data.savedSession.phase !== 'splash' &&
+        data.savedSession.phase !== 'ended'
+          ? data.savedSession
+          : null;
+      setInitData({ ...data, savedSession: activeSavedSession });
       setCommentPosted(Boolean(data.todaySubmission?.commentPosted));
       const dailyAssignment: DailyTrialAssignment = {
         dayId: data.dayId,
@@ -167,9 +273,7 @@ export const App: React.FC = () => {
       const rec = resolveRecommendedCase(data.profile.solvedCaseIds ?? [], dailyAssignment);
       setSelectedCaseId(rec.caseId);
       const activeCaseDef = getCaseById(
-        data.savedSession && data.savedSession.phase !== 'splash' && data.savedSession.phase !== 'ended'
-          ? data.savedSession.caseId
-          : rec.caseId
+        activeSavedSession ? activeSavedSession.caseId : rec.caseId
       );
       setMobileTab(activeCaseDef.npcs[0].id);
 
@@ -177,8 +281,8 @@ export const App: React.FC = () => {
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
       const expanded = params?.get('view') === 'expanded';
 
-      if (data.savedSession && data.savedSession.caseId === activeCaseDef.id) {
-        const restored = hydrateGameState(activeCaseDef, data.savedSession);
+      if (activeSavedSession && activeSavedSession.caseId === activeCaseDef.id) {
+        const restored = hydrateGameState(activeCaseDef, activeSavedSession);
         if (expanded && restored.phase === 'splash') {
           restored.phase = 'opening';
         }
@@ -233,15 +337,21 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', syncHeight);
   }, [state.phase, state.caseDef.id]);
 
-  // Persist session progress whenever gameplay changes
+  // Persist session progress whenever gameplay changes and keep in-memory savedSession fresh
+  const activeDayId = initData?.dayId ?? null;
   const saveProgress = useCallback(
     (nextState: GameState) => {
-      if (!initData || nextState.phase === 'splash') return;
-      const snapshot = serializeSessionSnapshot(nextState, initData.dayId);
-      void persistSessionState({ dayId: initData.dayId, snapshot });
+      if (!activeDayId || nextState.phase === 'splash') return;
+      const snapshot = serializeSessionSnapshot(nextState, activeDayId);
+      setInitData((prev) => syncInitDataSavedSession(prev, nextState, snapshot));
+      void persistSessionState({ dayId: activeDayId, snapshot });
     },
-    [initData]
+    [activeDayId]
   );
+
+  const closeSourcesModal = useCallback(() => {
+    setSourcesCaseId(null);
+  }, []);
 
   // Manage BGM cues & phase transitions
   useEffect(() => {
@@ -384,6 +494,8 @@ export const App: React.FC = () => {
     soundEngine.stopBgm();
     if (state.phase === 'briefing' || state.phase === 'playing' || state.phase === 'verdict') {
       saveProgress(state);
+    } else if (state.phase === 'ended') {
+      setInitData((prev) => (prev ? { ...prev, savedSession: null } : prev));
     }
     setNotesOpen(false);
     setTourOpen(false);
@@ -614,6 +726,7 @@ export const App: React.FC = () => {
                 stats: resp.stats,
                 leaderboard: resp.leaderboard,
                 todaySubmission: resp.submission,
+                savedSession: null,
               }
             : prev
         );
@@ -744,6 +857,7 @@ export const App: React.FC = () => {
     state.selectedIds.length === 2
       ? previewClash(state, state.selectedIds[0], state.selectedIds[1])
       : null;
+  const confrontMeta = resolveConfrontActionMeta(state, preview, tierRules);
   const inGame = ['briefing', 'playing', 'verdict', 'ended'].includes(state.phase);
   const glossary = state.caseDef.glossary;
   const backdropUrl = getCaseCoverArt(state.caseDef.id);
@@ -820,6 +934,7 @@ export const App: React.FC = () => {
 
   const renderWitnessSeat = (n: WitnessState, idx: number, mobileOnlyClass = '') => {
     const isActiveSpeaker = state.log.at(-1)?.speakerNpcId === n.id;
+    const statusBadge = resolveWitnessStatusBadge(n, tierRules.lockAt);
     return (
       <div
         key={n.id}
@@ -842,11 +957,9 @@ export const App: React.FC = () => {
             </div>
             <div className="npc-meta-row">
               <div className="npc-title">{n.title}</div>
-              {n.confessed ? (
-                <span className="confess-seal">Confessed</span>
-              ) : (
-                <span className={`mood-tag ${n.mood}`}>{MOOD_LABELS[n.mood]}</span>
-              )}
+              <span className={statusBadge.className} title={statusBadge.title}>
+                {statusBadge.label}
+              </span>
             </div>
             {renderMeters(n)}
           </div>
@@ -1032,7 +1145,7 @@ export const App: React.FC = () => {
             void startDossier(e, recommended.caseId, Boolean(restart))
           }
           onBeginDaily={(e, restart) => void startDossier(e, dailyCase.id, Boolean(restart))}
-          onStartCase={(e, cid) => void startDossier(e, cid, true)}
+          onStartCase={(e, cid, restart) => void startDossier(e, cid, Boolean(restart))}
           onOpenSources={(cid) => setSourcesCaseId(cid)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -1112,7 +1225,11 @@ export const App: React.FC = () => {
                 onClick={() => {
                   voiceEngine.stop();
                   soundEngine.playPageTurn();
-                  setState((s) => ({ ...s, phase: 'verdict', cutscene: null }));
+                  setState((s) => {
+                    const next: GameState = { ...s, phase: 'verdict', cutscene: null };
+                    saveProgress(next);
+                    return next;
+                  });
                 }}
               >
                 Draft Verdict
@@ -1704,24 +1821,16 @@ export const App: React.FC = () => {
                 disabled={state.selectedIds.length < 2 || state.candles <= 0}
                 onClick={handleConfront}
               >
-                <span>{preview?.outcome === 'repeat' ? 'Press Again' : 'Confront'}</span>
+                <span>{confrontMeta.buttonLabel}</span>
                 {state.selectedIds.length === 2 && (
                   <span className={`dock-cost-inline ${watchInfo.urgent ? 'urgent' : ''}`}>
-                    {preview?.outcome === 'repeat'
-                      ? '0 Tapers'
-                      : tierRules.missCandleCost > 1
-                        ? '1 Taper · Miss 2'
-                        : '1 Taper'}
+                    {confrontMeta.costLabel}
                   </span>
                 )}
               </button>
               {state.selectedIds.length === 2 && (
                 <span className={`dock-cost-hint ${watchInfo.urgent ? 'urgent' : ''}`}>
-                  {preview?.outcome === 'repeat'
-                    ? '0 Tapers'
-                    : tierRules.missCandleCost > 1
-                      ? '1 Taper · Misstep 2'
-                      : '1 Taper'}
+                  {confrontMeta.costLabel}
                 </span>
               )}
             </div>
@@ -1736,7 +1845,11 @@ export const App: React.FC = () => {
               onClick={() => {
                 voiceEngine.stop();
                 soundEngine.playPageTurn();
-                setState((s) => ({ ...s, phase: 'verdict', cutscene: null }));
+                setState((s) => {
+                  const next: GameState = { ...s, phase: 'verdict', cutscene: null };
+                  saveProgress(next);
+                  return next;
+                });
               }}
             >
               Draft Verdict
@@ -1753,7 +1866,11 @@ export const App: React.FC = () => {
           submitting={submittingVerdict}
           onBack={() => {
             soundEngine.playPageTurn();
-            setState((s) => ({ ...s, phase: 'playing' }));
+            setState((s) => {
+              const next: GameState = { ...s, phase: 'playing' };
+              saveProgress(next);
+              return next;
+            });
           }}
           onSubmit={(choices) => void handleSealVerdict(choices)}
         />
@@ -1798,7 +1915,7 @@ export const App: React.FC = () => {
       {sourcesCaseId && (
         <ChronicleSourcesModal
           caseDef={getCaseById(sourcesCaseId)}
-          onClose={() => setSourcesCaseId(null)}
+          onClose={closeSourcesModal}
         />
       )}
 

@@ -20,9 +20,26 @@ interface HomeCoverProps {
   onSelectCase: (caseId: string) => void;
   onBeginRecommended: (event: React.MouseEvent<HTMLButtonElement>, restart?: boolean) => void;
   onBeginDaily: (event: React.MouseEvent<HTMLButtonElement>, restart?: boolean) => void;
-  onStartCase: (event: React.MouseEvent<HTMLButtonElement>, caseId: string) => void;
+  onStartCase: (
+    event: React.MouseEvent<HTMLButtonElement>,
+    caseId: string,
+    restart?: boolean
+  ) => void;
   onOpenSources: (caseId: string) => void;
   onOpenSettings: () => void;
+}
+
+/** Check whether an active, resumable session snapshot exists for the given dossier. */
+export function hasResumableSessionForCase(
+  savedSession: InitResponse['savedSession'] | null | undefined,
+  caseId: string
+): boolean {
+  return Boolean(
+    savedSession &&
+      savedSession.caseId === caseId &&
+      savedSession.phase !== 'splash' &&
+      savedSession.phase !== 'ended'
+  );
 }
 
 /** Show the secondary selected-dossier strip only when browsing a dossier other than the featured recommendation. */
@@ -99,11 +116,13 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
   const dailyTier = getDifficultyMeta(dailyCase.difficultyTier);
   const selectedTier = getDifficultyMeta(selectedCase.difficultyTier);
 
-  const hasResumeRecommended = Boolean(
-    initData?.savedSession &&
-      initData.savedSession.caseId === recommendedCase.id &&
-      initData.savedSession.phase !== 'splash' &&
-      initData.savedSession.phase !== 'ended'
+  const hasResumeRecommended = hasResumableSessionForCase(
+    initData?.savedSession,
+    recommendedCase.id
+  );
+  const hasResumeSelected = hasResumableSessionForCase(
+    initData?.savedSession,
+    selectedCase.id
   );
   const totalPlays = initData?.stats.totalPlays ?? 0;
   const truthPct =
@@ -251,10 +270,21 @@ export const HomeCover: React.FC<HomeCoverProps> = ({
             <button
               type="button"
               className="btn-primary btn-lg home-start-btn"
-              onClick={(e) => onStartCase(e, selectedCase.id)}
+              onClick={(e) => onStartCase(e, selectedCase.id, !hasResumeSelected)}
             >
-              Open Dossier · {selectedCase.title}
+              {hasResumeSelected
+                ? `Resume Dossier · ${selectedCase.title}`
+                : `Open Dossier · ${selectedCase.title}`}
             </button>
+            {hasResumeSelected && (
+              <button
+                type="button"
+                className="btn-ghost sm"
+                onClick={(e) => onStartCase(e, selectedCase.id, true)}
+              >
+                Fresh Vigil
+              </button>
+            )}
             <div className="home-actions-sub">
               <span className={`briefing-tier-badge tier-${selectedTier.tier}`}>
                 {selectedTier.shortLabel} · {selectedTier.title}
