@@ -156,8 +156,282 @@ function writeLocalStore(data: LocalStoreData): void {
 
 let activeMode: 'devvit' | 'local-preview' = 'local-preview';
 
+export type ClientWebViewMode = 'inline' | 'expanded' | 'standalone';
+
+export interface DevvitClientWebViewAdapter {
+  getWebViewMode?: () => string;
+  requestExpandedMode?: (event: MouseEvent, entry: string) => void;
+  addWebViewModeListener?: (callback: (mode: 'inline' | 'expanded') => void) => void;
+  removeWebViewModeListener?: (callback: (mode: 'inline' | 'expanded') => void) => void;
+}
+
+export interface PendingLaunchIntent {
+  action: 'start' | 'shelf';
+  caseId?: string;
+  restart?: boolean;
+  ts: number;
+}
+
+export const LAUNCH_INTENT_STORAGE_KEY = 'decameron_expanded_launch_intent_v1';
+export const LAUNCH_INTENT_TTL_MS = 15_000;
+
+let devvitAdapterOverride: DevvitClientWebViewAdapter | null = null;
+let cachedDevvitClient: DevvitClientWebViewAdapter | null = null;
+
+interface DevvitGlobalShape {
+  webViewMode?: number | string;
+}
+
+function getDevvitGlobal(): DevvitGlobalShape | null {
+  const g = globalThis as unknown as { devvit?: unknown };
+  if (typeof g.devvit === 'object' && g.devvit !== null) {
+    return g.devvit as DevvitGlobalShape;
+  }
+  return null;
+}
+
+function hasDevvitHost(): boolean {
+  return Boolean(devvitAdapterOverride) || activeMode === 'devvit' || getDevvitGlobal() !== null;
+}
+
+function normalizeDevvitMode(raw: unknown): 'inline' | 'expanded' | null {
+  if (raw === 'expanded' || raw === 2) return 'expanded';
+  if (raw === 'inline' || raw === 1 || raw === 0) return 'inline';
+  return null;
+}
+
+function readDevvitGlobalModeSync(): 'inline' | 'expanded' {
+  const devvitGlobal = getDevvitGlobal();
+  if (!devvitGlobal) return 'inline';
+  return normalizeDevvitMode(devvitGlobal.webViewMode) ?? 'inline';
+}
+
+function readQueryViewMode(search?: string): 'inline' | 'expanded' | null {
+  const rawSearch =
+    typeof search === 'string'
+      ? search
+      : typeof window !== 'undefined' && window.location
+        ? window.location.search
+        : '';
+  if (!rawSearch) return null;
+  try {
+    const view = new URLSearchParams(rawSearch).get('view');
+    if (view === 'inline' || view === 'expanded') return view;
+  } catch {
+    // Ignore malformed query strings
+  }
+  return null;
+}
+
+async function loadDevvitClient(): Promise<DevvitClientWebViewAdapter | null> {
+  if (devvitAdapterOverride) return devvitAdapterOverride;
+  if (cachedDevvitClient) return cachedDevvitClient;
+  if (typeof window === 'undefined' || !hasDevvitHost()) return null;
+  try {
+    const mod = (await import('@devvit/web/client')) as unknown as DevvitClientWebViewAdapter;
+    if (
+      mod &&
+      (typeof mod.getWebViewMode === 'function' || typeof mod.requestExpandedMode === 'function')
+    ) {
+      cachedDevvitClient = mod;
+      return mod;
+    }
+  } catch {
+    // Running outside Reddit Devvit host — stay in current viewport seamlessly
+  }
+  return null;
+}
+
+/** Test-only hook to inject a deterministic @devvit/web/client mock in Node/Vitest environments. */
+export function setDevvitClientAdapterForTest(adapter: DevvitClientWebViewAdapter | null): void {
+  devvitAdapterOverride = adapter;
+  cachedDevvitClient = null;
+}
+
+/** Test-only hook to toggle active community mode ('devvit' | 'local-preview'). */
+export function setCommunityModeForTest(mode: 'devvit' | 'local-preview'): void {
+  activeMode = mode;
+}
+
 export function getCommunityMode(): 'devvit' | 'local-preview' {
   return activeMode;
+}
+
+/**
+ * Synchronous initial WebView mode hint so first paint inside Devvit inline (512px)
+ * or local `?view=inline` preview never flashes the full 10-dossier shelf.
+ */
+export function getInitialWebViewModeSync(search?: string): ClientWebViewMode {
+  if (devvitAdapterOverride && typeof devvitAdapterOverride.getWebViewMode === 'function') {
+    const mode = normalizeDevvitMode(devvitAdapterOverride.getWebViewMode());
+    if (mode) return mode;
+  }
+  if (getDevvitGlobal() !== null) {
+    return readDevvitGlobalModeSync();
+  }
+  const queryMode = readQueryViewMode(search);
+  if (queryMode) return queryMode;
+  return activeMode === 'devvit' ? 'inline' : 'standalone';
+}
+
+/**
+ * Detect current presentation mode:
+ * - In Devvit host: prioritizes `@devvit/web/client` `getWebViewMode()` (with global fallback)
+ * - Outside Devvit: respects `?view=inline` / `?view=expanded` for local preview & testing,
+ *   defaulting to `'standalone'`.
+ */
+export async function detectWebViewMode(search?: string): Promise<ClientWebViewMode> {
+  if (hasDevvitHost()) {
+    try {
+      const mod = await loadDevvitClient();
+      if (mod && typeof mod.getWebViewMode === 'function') {
+        const mode = normalizeDevvitMode(mod.getWebViewMode());
+        if (mode) return mode;
+      }
+    } catch {
+      // Fall through to global / query fallback
+    }
+    if (getDevvitGlobal() !== null) {
+      return readDevvitGlobalModeSync();
+    }
+    return readQueryViewMode(search) ?? 'inline';
+  }
+
+  return readQueryViewMode(search) ?? 'standalone';
+}
+
+/**
+ * Subscribe to Devvit WebView presentation mode changes (`inline <-> expanded`).
+ * Combines `@devvit/web/client` `addWebViewModeListener` with `window` focus re-checks
+ * recommended by `@devvit/client` for detecting returns from expanded modal to inline.
+ */
+export function subscribeWebViewMode(cb: (mode: ClientWebViewMode) => void): () => void {
+  let active = true;
+  let registeredMod: DevvitClientWebViewAdapter | null = null;
+  let devvitListener: ((mode: 'inline' | 'expanded') => void) | null = null;
+  let lastFocusMode: ClientWebViewMode | null = null;
+
+  const notify = (mode: ClientWebViewMode) => {
+    if (!active) return;
+    lastFocusMode = mode;
+    cb(mode);
+  };
+
+  void loadDevvitClient().then((mod) => {
+    if (!active || !mod || typeof mod.addWebViewModeListener !== 'function') return;
+    registeredMod = mod;
+    devvitListener = (rawMode) => {
+      const normalized = normalizeDevvitMode(rawMode);
+      if (normalized) notify(normalized);
+    };
+    mod.addWebViewModeListener(devvitListener);
+  });
+
+  const onWindowFocus = () => {
+    if (!active || !hasDevvitHost()) return;
+    void detectWebViewMode().then((mode) => {
+      if (!active) return;
+      if (lastFocusMode !== mode) {
+        notify(mode);
+      }
+    });
+  };
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('focus', onWindowFocus);
+  }
+
+  return () => {
+    active = false;
+    if (
+      registeredMod &&
+      devvitListener &&
+      typeof registeredMod.removeWebViewModeListener === 'function'
+    ) {
+      registeredMod.removeWebViewModeListener(devvitListener);
+    }
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('focus', onWindowFocus);
+    }
+  };
+}
+
+/** Persist short-lived launch intent in sessionStorage before requesting expanded mode. */
+export function writePendingLaunchIntent(
+  intent: Omit<PendingLaunchIntent, 'ts'>,
+  options?: { storage?: Pick<Storage, 'setItem'> | null; now?: number }
+): PendingLaunchIntent | null {
+  const storage =
+    options?.storage !== undefined
+      ? options.storage
+      : typeof window !== 'undefined'
+        ? window.sessionStorage
+        : null;
+  if (!storage) return null;
+  const record: PendingLaunchIntent = {
+    action: intent.action,
+    ...(intent.caseId ? { caseId: intent.caseId } : {}),
+    ...(intent.restart !== undefined ? { restart: Boolean(intent.restart) } : {}),
+    ts: options?.now ?? Date.now(),
+  };
+  try {
+    storage.setItem(LAUNCH_INTENT_STORAGE_KEY, JSON.stringify(record));
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+/** Consume and clear any unexpired pending launch intent from sessionStorage. */
+export function consumePendingLaunchIntent(options?: {
+  storage?: Pick<Storage, 'getItem' | 'removeItem'> | null;
+  now?: number;
+  ttlMs?: number;
+}): PendingLaunchIntent | null {
+  const storage =
+    options?.storage !== undefined
+      ? options.storage
+      : typeof window !== 'undefined'
+        ? window.sessionStorage
+        : null;
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(LAUNCH_INTENT_STORAGE_KEY);
+    storage.removeItem(LAUNCH_INTENT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingLaunchIntent>;
+    if (parsed.action !== 'start' && parsed.action !== 'shelf') return null;
+    if (typeof parsed.ts !== 'number' || !Number.isFinite(parsed.ts)) return null;
+    const now = options?.now ?? Date.now();
+    const ttlMs = options?.ttlMs ?? LAUNCH_INTENT_TTL_MS;
+    if (now - parsed.ts < 0 || now - parsed.ts > ttlMs) return null;
+    return {
+      action: parsed.action,
+      ...(typeof parsed.caseId === 'string' && parsed.caseId ? { caseId: parsed.caseId } : {}),
+      ...(typeof parsed.restart === 'boolean' ? { restart: parsed.restart } : {}),
+      ts: parsed.ts,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Clear any pending expanded launch intent from sessionStorage. */
+export function clearPendingLaunchIntent(
+  storage?: Pick<Storage, 'removeItem'> | null
+): void {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined'
+        ? window.sessionStorage
+        : null;
+  if (!target) return;
+  try {
+    target.removeItem(LAUNCH_INTENT_STORAGE_KEY);
+  } catch {
+    // Ignore private-mode storage failures
+  }
 }
 
 async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null> {
@@ -346,19 +620,20 @@ export async function postVerdictComment(
   };
 }
 
-export async function tryRequestExpandedMode(nativeEvent?: MouseEvent): Promise<boolean> {
-  if (activeMode !== 'devvit' || !nativeEvent) return false;
+export async function tryRequestExpandedMode(
+  nativeEvent?: MouseEvent,
+  entry: 'game' | 'default' = 'game'
+): Promise<boolean> {
+  if (!nativeEvent || !hasDevvitHost()) return false;
   try {
-    const mod = (await import('@devvit/web/client')) as unknown as {
-      getWebViewMode?: () => string;
-      requestExpandedMode?: (event: MouseEvent, entry: string) => void;
-    };
+    const mod = devvitAdapterOverride ?? cachedDevvitClient ?? (await loadDevvitClient());
     if (
+      mod &&
       typeof mod.getWebViewMode === 'function' &&
       typeof mod.requestExpandedMode === 'function' &&
-      mod.getWebViewMode() === 'inline'
+      normalizeDevvitMode(mod.getWebViewMode()) === 'inline'
     ) {
-      mod.requestExpandedMode(nativeEvent, 'game');
+      mod.requestExpandedMode(nativeEvent, entry);
       return true;
     }
   } catch {

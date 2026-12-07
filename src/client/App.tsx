@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { InitResponse } from '../shared/apiTypes';
-import { getCaseById } from '../shared/cases';
+import { getCaseById, SEASON_ONE_CATALOG } from '../shared/cases';
 import { buildCrosstalk, type CrosstalkEvent } from '../shared/crosstalk';
 import {
   getUtcDayId,
@@ -53,7 +53,8 @@ import { RelicSeal, WaxSealCrest } from './components/ClassicalEmblem';
 import { Cutscene } from './components/Cutscene';
 import { EndingScreen } from './components/EndingScreen';
 import { GlossText } from './components/GlossText';
-import { HomeCover } from './components/HomeCover';
+import { hasResumableSessionForCase, HomeCover } from './components/HomeCover';
+import { InlineSplashCard } from './components/InlineSplashCard';
 import { OnboardingTour } from './components/OnboardingTour';
 import { OpeningCinematic } from './components/OpeningCinematic';
 import { Portrait } from './components/Portrait';
@@ -62,11 +63,19 @@ import { VerdictDesk } from './components/VerdictDesk';
 import { WaxTapersBar } from './components/WaxTapersBar';
 import { WeatherOverlay } from './components/WeatherOverlay';
 import {
+  clearPendingLaunchIntent,
+  consumePendingLaunchIntent,
+  detectWebViewMode,
   fetchInitData,
+  getInitialWebViewModeSync,
   persistSessionState,
   postVerdictComment,
   submitDailyVerdict,
+  subscribeWebViewMode,
   tryRequestExpandedMode,
+  writePendingLaunchIntent,
+  type ClientWebViewMode,
+  type PendingLaunchIntent,
 } from './services/communityClient';
 
 const TOUR_DONE_KEY = 'decameron_tour_done_v1';
@@ -105,6 +114,233 @@ export function syncInitDataSavedSession(
   return {
     ...prev,
     savedSession: snapshot ?? serializeSessionSnapshot(nextState, prev.dayId),
+  };
+}
+
+/** Decide which splash surface to render for the current phase and Devvit WebView presentation mode. */
+export function resolveSplashSurface(
+  phase: GameState['phase'],
+  webViewMode: ClientWebViewMode
+): 'inline' | 'home' | null {
+  if (phase !== 'splash') return null;
+  return webViewMode === 'inline' ? 'inline' : 'home';
+}
+
+export interface InitialMountPlan {
+  activeSavedSession: SavedSessionSnapshot | null;
+  selectedCaseId: string;
+  initialMobileTab: string;
+  state: GameState;
+  shouldPersist: boolean;
+}
+
+/**
+ * Deterministic initial state hydration across Devvit inline (512px), expanded modal
+ * (including cross-iframe sessionStorage launch intent recovery), and standalone local preview.
+ */
+export function resolveInitialMountPlan(
+  data: InitResponse,
+  mode: ClientWebViewMode,
+  launchIntent: PendingLaunchIntent | null
+): InitialMountPlan {
+  const activeSavedSession =
+    data.savedSession &&
+    data.savedSession.phase !== 'splash' &&
+    data.savedSession.phase !== 'ended'
+      ? data.savedSession
+      : null;
+
+  const dailyAssignment: DailyTrialAssignment = {
+    dayId: data.dayId,
+    nightNumber: data.nightNumber,
+    caseId: data.dailyCaseId,
+    masterVariant: data.masterVariant,
+  };
+  const rec = resolveRecommendedCase(data.profile.solvedCaseIds ?? [], dailyAssignment);
+
+  // Inline 512px card must stay on compact splash so Resume Vigil / Open the Dossier stays visible
+  if (mode === 'inline') {
+    const featuredId = activeSavedSession ? activeSavedSession.caseId : rec.caseId;
+    const featuredCase = getCaseById(featuredId);
+    return {
+      activeSavedSession,
+      selectedCaseId: featuredCase.id,
+      initialMobileTab: featuredCase.npcs[0].id,
+      state: createInitialGameState(featuredCase, {
+        masterVariant: featuredCase.id === data.dailyCaseId ? data.masterVariant : false,
+        initialPhase: 'splash',
+      }),
+      shouldPersist: false,
+    };
+  }
+
+  // Expanded cross-iframe reload fallback: consume short-lived sessionStorage launch intent
+  if (mode === 'expanded' && launchIntent) {
+    if (launchIntent.action === 'shelf') {
+      const shelfCase = getCaseById(launchIntent.caseId ?? rec.caseId);
+      return {
+        activeSavedSession,
+        selectedCaseId: shelfCase.id,
+        initialMobileTab: shelfCase.npcs[0].id,
+        state: createInitialGameState(shelfCase, {
+          masterVariant: shelfCase.id === data.dailyCaseId ? data.masterVariant : false,
+          initialPhase: 'splash',
+        }),
+        shouldPersist: false,
+      };
+    }
+
+    const targetCase = getCaseById(launchIntent.caseId ?? rec.caseId);
+    if (
+      !launchIntent.restart &&
+      activeSavedSession &&
+      activeSavedSession.caseId === targetCase.id
+    ) {
+      const restored = hydrateGameState(targetCase, activeSavedSession);
+      if (restored.phase === 'splash') {
+        restored.phase = 'opening';
+      }
+      return {
+        activeSavedSession,
+        selectedCaseId: targetCase.id,
+        initialMobileTab: targetCase.npcs[0].id,
+        state: restored,
+        shouldPersist: false,
+      };
+    }
+
+    return {
+      activeSavedSession,
+      selectedCaseId: targetCase.id,
+      initialMobileTab: targetCase.npcs[0].id,
+      state: createInitialGameState(targetCase, {
+        masterVariant: targetCase.id === data.dailyCaseId ? data.masterVariant : false,
+        initialPhase: 'opening',
+      }),
+      shouldPersist: true,
+    };
+  }
+
+  // Standalone browser preview or Expanded mode without an active launch intent
+  const activeCaseDef = getCaseById(activeSavedSession ? activeSavedSession.caseId : rec.caseId);
+  if (activeSavedSession && activeSavedSession.caseId === activeCaseDef.id) {
+    return {
+      activeSavedSession,
+      selectedCaseId: activeCaseDef.id,
+      initialMobileTab: activeCaseDef.npcs[0].id,
+      state: hydrateGameState(activeCaseDef, activeSavedSession),
+      shouldPersist: false,
+    };
+  }
+
+  return {
+    activeSavedSession,
+    selectedCaseId: rec.caseId,
+    initialMobileTab: activeCaseDef.npcs[0].id,
+    state: createInitialGameState(activeCaseDef, {
+      masterVariant: activeCaseDef.id === data.dailyCaseId ? data.masterVariant : false,
+      initialPhase: 'splash',
+    }),
+    shouldPersist: false,
+  };
+}
+
+export interface DossierLaunchDeps {
+  caseId: string;
+  restart?: boolean;
+  nativeEvent?: MouseEvent | null;
+  currentMode: ClientWebViewMode;
+  initData: InitResponse | null;
+  writeIntent?: typeof writePendingLaunchIntent;
+  requestExpanded?: typeof tryRequestExpandedMode;
+}
+
+export interface DossierLaunchOutcome {
+  expandedRequested: boolean;
+  nextMode: ClientWebViewMode;
+  nextState: GameState;
+  resumed: boolean;
+  shouldPersist: boolean;
+  bgmCue: 'play' | 'opening';
+}
+
+/**
+ * Dual-path one-click dossier launch:
+ * 1) Records short-lived sessionStorage intent before calling requestExpandedMode (cross-iframe reload safety).
+ * 2) NEVER returns early after requestExpandedMode — immediately advances React state and switches mode to
+ *    'expanded' for same-iframe modal expansion with zero flicker and zero double-click.
+ */
+export async function executeDossierLaunch({
+  caseId,
+  restart = false,
+  nativeEvent = null,
+  currentMode,
+  initData,
+  writeIntent = writePendingLaunchIntent,
+  requestExpanded = tryRequestExpandedMode,
+}: DossierLaunchDeps): Promise<DossierLaunchOutcome> {
+  const caseDef = getCaseById(caseId);
+
+  if (currentMode === 'inline') {
+    writeIntent({ action: 'start', caseId: caseDef.id, restart: Boolean(restart) });
+  }
+
+  const expandedRequested = nativeEvent ? await requestExpanded(nativeEvent, 'game') : false;
+  const nextMode: ClientWebViewMode =
+    expandedRequested || currentMode === 'inline' ? 'expanded' : currentMode;
+
+  if (!restart && hasResumableSessionForCase(initData?.savedSession, caseDef.id)) {
+    const restored = hydrateGameState(caseDef, initData!.savedSession!);
+    return {
+      expandedRequested,
+      nextMode,
+      nextState: restored,
+      resumed: true,
+      shouldPersist: false,
+      bgmCue: 'play',
+    };
+  }
+
+  const fresh = createInitialGameState(caseDef, {
+    masterVariant: caseDef.id === initData?.dailyCaseId ? initData.masterVariant : false,
+    initialPhase: 'opening',
+  });
+  return {
+    expandedRequested,
+    nextMode,
+    nextState: fresh,
+    resumed: false,
+    shouldPersist: true,
+    bgmCue: 'opening',
+  };
+}
+
+export interface ShelfExpandDeps {
+  caseId?: string;
+  nativeEvent?: MouseEvent | null;
+  writeIntent?: typeof writePendingLaunchIntent;
+  requestExpanded?: typeof tryRequestExpandedMode;
+}
+
+export interface ShelfExpandOutcome {
+  expandedRequested: boolean;
+  nextMode: ClientWebViewMode;
+  phase: 'splash';
+}
+
+/** Expand from Inline 512px Splash directly into the full 10-dossier Chronicle Shelf (HomeCover). */
+export async function executeShelfExpand({
+  caseId,
+  nativeEvent = null,
+  writeIntent = writePendingLaunchIntent,
+  requestExpanded = tryRequestExpandedMode,
+}: ShelfExpandDeps): Promise<ShelfExpandOutcome> {
+  writeIntent({ action: 'shelf', caseId, restart: false });
+  const expandedRequested = nativeEvent ? await requestExpanded(nativeEvent, 'game') : false;
+  return {
+    expandedRequested,
+    nextMode: 'expanded',
+    phase: 'splash',
   };
 }
 
@@ -190,6 +426,9 @@ function markTourDone() {
 
 export const App: React.FC = () => {
   const [initData, setInitData] = useState<InitResponse | null>(null);
+  const [webViewMode, setWebViewMode] = useState<ClientWebViewMode>(() =>
+    getInitialWebViewModeSync()
+  );
   const [selectedCaseId, setSelectedCaseId] = useState<string>('ides-of-march');
   const [state, setState] = useState<GameState>(() =>
     createInitialGameState(getCaseById('ides-of-march'), { initialPhase: 'splash' })
@@ -224,6 +463,7 @@ export const App: React.FC = () => {
   const candleFxSeqRef = useRef(0);
   const pendingCandleFxRef = useRef<CandleBurnFxState | null>(null);
   const crosstalkTimerRef = useRef<number | null>(null);
+  const saveProgressRef = useRef<(nextState: GameState) => void>(() => {});
 
   const triggerCandleFx = useCallback((fx: CandleBurnFxState) => {
     candleFxSeqRef.current += 1;
@@ -251,55 +491,60 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Hydrate daily challenge + saved session on mount
+  // Hydrate daily challenge + Devvit WebView mode + saved session on mount
   useEffect(() => {
     let alive = true;
-    void fetchInitData().then((data) => {
+    void (async () => {
+      const data = await fetchInitData();
+      const mode = await detectWebViewMode();
       if (!alive) return;
-      const activeSavedSession =
-        data.savedSession &&
-        data.savedSession.phase !== 'splash' &&
-        data.savedSession.phase !== 'ended'
-          ? data.savedSession
-          : null;
-      setInitData({ ...data, savedSession: activeSavedSession });
+
+      setWebViewMode(mode);
+      const launchIntent = mode === 'expanded' ? consumePendingLaunchIntent() : null;
+      const plan = resolveInitialMountPlan(data, mode, launchIntent);
+
+      setInitData({ ...data, savedSession: plan.activeSavedSession });
       setCommentPosted(Boolean(data.todaySubmission?.commentPosted));
-      const dailyAssignment: DailyTrialAssignment = {
-        dayId: data.dayId,
-        nightNumber: data.nightNumber,
-        caseId: data.dailyCaseId,
-        masterVariant: data.masterVariant,
-      };
-      const rec = resolveRecommendedCase(data.profile.solvedCaseIds ?? [], dailyAssignment);
-      setSelectedCaseId(rec.caseId);
-      const activeCaseDef = getCaseById(
-        activeSavedSession ? activeSavedSession.caseId : rec.caseId
-      );
-      setMobileTab(activeCaseDef.npcs[0].id);
+      setSelectedCaseId(plan.selectedCaseId);
+      setMobileTab(plan.initialMobileTab);
+      setState(plan.state);
 
-      const params =
-        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-      const expanded = params?.get('view') === 'expanded';
-
-      if (activeSavedSession && activeSavedSession.caseId === activeCaseDef.id) {
-        const restored = hydrateGameState(activeCaseDef, activeSavedSession);
-        if (expanded && restored.phase === 'splash') {
-          restored.phase = 'opening';
-        }
-        setState(restored);
-      } else {
-        setState(
-          createInitialGameState(activeCaseDef, {
-            masterVariant:
-              activeCaseDef.id === data.dailyCaseId ? data.masterVariant : false,
-            initialPhase: expanded ? 'opening' : 'splash',
-          })
-        );
+      if (plan.shouldPersist && plan.state.phase !== 'splash') {
+        const snapshot = serializeSessionSnapshot(plan.state, data.dayId);
+        setInitData((prev) => syncInitDataSavedSession(prev, plan.state, snapshot));
+        void persistSessionState({ dayId: data.dayId, snapshot });
       }
-    });
+    })();
     return () => {
       alive = false;
     };
+  }, []);
+
+  // Subscribe to live Devvit WebView presentation transitions (inline <-> expanded)
+  useEffect(() => {
+    const unsubscribe = subscribeWebViewMode((nextMode) => {
+      setWebViewMode(nextMode);
+      if (nextMode === 'inline') {
+        voiceEngine.stop();
+        soundEngine.stopBgm();
+        setNotesOpen(false);
+        setTourOpen(false);
+        setSettingsOpen(false);
+        setSourcesCaseId(null);
+        setState((prev) => {
+          if (prev.phase === 'splash') return prev;
+          if (
+            prev.phase === 'briefing' ||
+            prev.phase === 'playing' ||
+            prev.phase === 'verdict'
+          ) {
+            saveProgressRef.current(prev);
+          }
+          return { ...prev, phase: 'splash', cutscene: null };
+        });
+      }
+    });
+    return unsubscribe;
   }, []);
 
   // Close meter tooltips on outside click
@@ -348,6 +593,7 @@ export const App: React.FC = () => {
     },
     [activeDayId]
   );
+  saveProgressRef.current = saveProgress;
 
   const closeSourcesModal = useCallback(() => {
     setSourcesCaseId(null);
@@ -427,19 +673,24 @@ export const App: React.FC = () => {
   };
 
   const startDossier = async (
-    event: React.MouseEvent<HTMLButtonElement> | null,
+    event: React.MouseEvent<HTMLElement> | null,
     caseId: string,
     restart = false
   ) => {
     soundEngine.unlock();
     voiceEngine.unlock();
     soundEngine.playPageTurn();
-    if (event) {
-      const expanded = await tryRequestExpandedMode(event.nativeEvent);
-      if (expanded) return;
-    }
 
-    const caseDef = getCaseById(caseId);
+    const outcome = await executeDossierLaunch({
+      caseId,
+      restart,
+      nativeEvent: event?.nativeEvent ?? null,
+      currentMode: webViewMode,
+      initData,
+    });
+
+    const caseDef = outcome.nextState.caseDef;
+    setWebViewMode(outcome.nextMode);
     setSelectedCaseId(caseDef.id);
     setMobileTab(caseDef.npcs[0].id);
     setHintSeen(false);
@@ -447,26 +698,32 @@ export const App: React.FC = () => {
     clearCandleFx();
     setCrosstalk(null);
 
-    if (
-      !restart &&
-      initData?.savedSession &&
-      initData.savedSession.caseId === caseDef.id &&
-      initData.savedSession.phase !== 'splash' &&
-      initData.savedSession.phase !== 'ended'
-    ) {
-      const restored = hydrateGameState(caseDef, initData.savedSession);
-      if (!musicMuted) soundEngine.playCue('play', caseDef.bgmTheme, caseDef.id);
-      setState(restored);
-      return;
+    if (!musicMuted) soundEngine.playCue(outcome.bgmCue, caseDef.bgmTheme, caseDef.id);
+    setState(outcome.nextState);
+    if (outcome.shouldPersist) {
+      saveProgress(outcome.nextState);
     }
+  };
 
-    const fresh = createInitialGameState(caseDef, {
-      masterVariant: caseId === initData?.dailyCaseId ? initData.masterVariant : false,
-      initialPhase: 'opening',
+  const openChronicleShelf = async (
+    event: React.MouseEvent<HTMLButtonElement> | null,
+    caseId?: string
+  ) => {
+    soundEngine.unlock();
+    voiceEngine.unlock();
+    soundEngine.playPageTurn();
+
+    const outcome = await executeShelfExpand({
+      caseId,
+      nativeEvent: event?.nativeEvent ?? null,
     });
-    if (!musicMuted) soundEngine.playCue('opening', caseDef.bgmTheme, caseDef.id);
-    setState(fresh);
-    saveProgress(fresh);
+    setWebViewMode(outcome.nextMode);
+    if (caseId) {
+      const c = getCaseById(caseId);
+      setSelectedCaseId(c.id);
+      setMobileTab(c.npcs[0].id);
+    }
+    setState((prev) => (prev.phase === 'splash' ? prev : { ...prev, phase: 'splash', cutscene: null }));
   };
 
   const finishOpening = useCallback(() => {
@@ -492,6 +749,7 @@ export const App: React.FC = () => {
   const goHome = () => {
     voiceEngine.stop();
     soundEngine.stopBgm();
+    clearPendingLaunchIntent();
     if (state.phase === 'briefing' || state.phase === 'playing' || state.phase === 'verdict') {
       saveProgress(state);
     } else if (state.phase === 'ended') {
@@ -1110,11 +1368,32 @@ export const App: React.FC = () => {
   const hintStage =
     activeHint && stuckHintState?.ruleId === activeHint.ruleId ? stuckHintState.stage : 0;
 
+  const splashSurface = resolveSplashSurface(state.phase, webViewMode);
+  const inlineResumableSession =
+    initData?.savedSession &&
+    initData.savedSession.phase !== 'splash' &&
+    initData.savedSession.phase !== 'ended'
+      ? initData.savedSession
+      : null;
+  const inlineFeaturedCase = useMemo(
+    () => getCaseById(inlineResumableSession ? inlineResumableSession.caseId : recommended.caseId),
+    [inlineResumableSession, recommended.caseId]
+  );
+  const inlineNightNumber = useMemo(() => {
+    const match = SEASON_ONE_CATALOG.find((entry) => entry.id === inlineFeaturedCase.id);
+    return match?.nightNumber ?? recommended.nightNumber;
+  }, [inlineFeaturedCase.id, recommended.nightNumber]);
+  const inlineTotalPlays = initData?.stats.totalPlays ?? 0;
+  const inlineTruthPct =
+    inlineTotalPlays > 0
+      ? Math.round(((initData?.stats.endings.truth ?? 0) / inlineTotalPlays) * 100)
+      : 0;
+
   return (
     <div
-      className={`app phase-${state.phase} ${lowCandleUrgent ? 'low-candle' : ''} ${
-        state.phase === 'playing' ? `candle-urgency-${stageUrgency}` : ''
-      }`}
+      className={`app phase-${state.phase} webview-${webViewMode} ${
+        lowCandleUrgent ? 'low-candle' : ''
+      } ${state.phase === 'playing' ? `candle-urgency-${stageUrgency}` : ''}`}
       style={
         inGame && stickyTopbarHeight > 0
           ? ({ '--sticky-topbar-h': `${stickyTopbarHeight}px` } as React.CSSProperties)
@@ -1133,8 +1412,23 @@ export const App: React.FC = () => {
         <div className="stage-candle-vignette" aria-hidden="true" />
       )}
 
-      {/* HOME COVER SHELF */}
-      {state.phase === 'splash' && (
+      {/* DEVVIT INLINE (<= 512px) ZERO-SCROLL SPLASH CARD */}
+      {splashSurface === 'inline' && (
+        <InlineSplashCard
+          featuredCase={inlineFeaturedCase}
+          nightNumber={inlineNightNumber}
+          subredditName={initData?.subredditName ?? 'DecameronDaily'}
+          hasResume={hasResumableSessionForCase(initData?.savedSession, inlineFeaturedCase.id)}
+          isDailyMatch={inlineFeaturedCase.id === dailyCase.id}
+          totalPlays={inlineTotalPlays}
+          truthPct={inlineTruthPct}
+          onOpenFeatured={(e) => void startDossier(e, inlineFeaturedCase.id, false)}
+          onBrowseAll={(e) => void openChronicleShelf(e, inlineFeaturedCase.id)}
+        />
+      )}
+
+      {/* FULL 10-DOSSIER HOME COVER SHELF (STANDALONE & EXPANDED) */}
+      {splashSurface === 'home' && (
         <HomeCover
           selectedCase={selectedCase}
           dailyCase={dailyCase}
