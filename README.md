@@ -1,5 +1,17 @@
 # Decameron — Daily Historical Trials
 
+[![Play Live](https://img.shields.io/badge/Play_Online-decameron.breakneo.cv-0f3d99?style=flat-square)](https://decameron.breakneo.cv)
+[![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue?style=flat-square)](LICENSE)
+
+> **Play Standalone Web Edition (Zero Login, All 10 Nights Playable)**: **[https://decameron.breakneo.cv](https://decameron.breakneo.cv)**  
+> **10 Nights · 488 Full English Voiced Lines (100% Complete) · 290 Chiaroscuro Oil Paintings · 14 Classical Lyria Scores · Zero External CDNs**
+
+| The Library Shelf | Cross-Examination Bench | Offline 9:16 Ex Libris Poster |
+| :---: | :---: | :---: |
+| ![Decameron Library Shelf](submission/screenshots/02_library_shelf.png) | ![Decameron Cross-Examination](submission/screenshots/04_cross_examination.png) | ![Decameron Ex Libris Poster](submission/screenshots/07_ex_libris_poster.png) |
+
+---
+
 **A daily Reddit Devvit Web historical cross-examination mystery game.**  
 *One dark night, three sworn accounts. What parchment claims is seldom the truth; your quill seals history.*
 
@@ -51,7 +63,7 @@ Every vigil places you at the magistrate's bench before dawn with a single objec
 
 Decameron is engineered for **zero external runtime API calls, zero third-party CDNs, and strict Devvit CSP compliance**:
 
-- **Client (`src/client/`):** React 19 + TypeScript + Vite (`dist/client`). Pre-bundled WebP chiaroscuro oil paintings (`public/art/<caseId>/`), pre-rendered dual-tier English character & narrator MP3 voice recordings (`public/audio/voice/`), 4 period classical acoustic BGM tracks (`public/audio/bgm/`), Web Audio procedural foley (gavel, quill, wax seal, page turn, candle burn), and 100% offline HTML5 Canvas 9:16 poster export.
+- **Client (`src/client/`):** React 19 + TypeScript + Vite (`dist/client`). Pre-bundled WebP chiaroscuro oil paintings (`public/art/<caseId>/`), pre-rendered dual-tier English character & narrator MP3 voice recordings (`public/audio/voice/`), 14 period classical acoustic BGM tracks (`public/audio/bgm/`), Web Audio procedural foley (gavel, quill, wax seal, page turn, candle burn), and 100% offline HTML5 Canvas 9:16 poster export.
 - **Shared Pure Engine (`src/shared/`):** Deterministic game reducer (`gameReducer.ts`), 8-gate mathematical integrity & cascade validator (`caseValidator.ts`), real-time 4-carrier chronicle weaver (`chronicleWeave.ts`), UTC daily scheduler & progressive tier recommender (`dailySchedule.ts`), and spoiler-free share card builder (`shareCard.ts`).
 - **Devvit Server (`src/server/`):** Hono HTTP server bundled via esbuild (`dist/server/index.cjs`), backed by Devvit Redis atomic counters/sorted sets (`storage.ts`) and Reddit API integrations (`/api/init`, `/api/state`, `/api/submit-verdict`, `/api/post-comment`, `/api/leaderboard`, `/internal/scheduler/daily-post`, `/internal/menu/daily-post`, `/internal/on-app-install`, `/internal/on-app-upgrade`).
 
